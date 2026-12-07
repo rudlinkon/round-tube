@@ -23,9 +23,15 @@ has been tried on the real head unit yet.
 - [x] Landscape layout: player and details left, lists right
 - [x] Automatic retry after a playback error
 - [x] Close the playing video and return to the launch view
+- [x] Download a video and list it under Library, Downloads
+- [x] Play a downloaded video with no internet, also after an app restart
+- [x] Delete a download
 
 ## Written, not tested
 
+- [ ] Download of a long video, and its progress display
+- [ ] Download continuing while another app is in front
+- [ ] Retry of a failed or interrupted download, continuing the partial file
 - [ ] Playlist page and "Play all"
 - [ ] Subtitles (CC button)
 - [ ] Live stream playback
@@ -44,6 +50,8 @@ has been tried on the real head unit yet.
 - [ ] Add a video to the queue from a list
 - [ ] Feed of new videos from subscribed channels
 - [ ] Release build with a signing key
+- [ ] Subtitles for downloaded videos
+- [ ] Show how much storage the downloads use
 
 ## Not possible
 

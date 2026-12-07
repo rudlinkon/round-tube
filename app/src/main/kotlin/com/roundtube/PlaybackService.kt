@@ -151,6 +151,7 @@ class PlaybackService : MediaSessionService() {
         Playback.error = null
         loadJob?.cancel()
         loadJob = scope.launch {
+            Downloads.ready(video.url)?.let { return@launch playDownload(it, position, startMs) }
             try {
                 val resolved = withContext(Dispatchers.IO) { YouTube.resolve(video.url, Store.maxHeight) }
                 Playback.details = resolved.details
@@ -169,6 +170,33 @@ class PlaybackService : MediaSessionService() {
                 Playback.loading = false
             }
         }
+    }
+
+    /** Plays the files on the device; nothing here needs internet. */
+    private suspend fun playDownload(download: Download, position: Int, startMs: Long) {
+        val video = download.video
+        val details = Details(video, description = "", likes = -1, channel = null, related = emptyList(), heights = emptyList())
+        val streams = Streams(
+            Uri.fromFile(download.videoFile).toString(),
+            if (download.hasAudio) Uri.fromFile(download.audioFile).toString() else null,
+            isHls = false, subtitles = emptyList(),
+        )
+        Playback.details = details
+        Store.addHistory(video)
+        player.setMediaItem(mediaItem(Resolved(details, streams)), startMs)
+        player.prepare()
+        player.play()
+        Playback.loading = false
+
+        // With a connection, also show the description and related videos.
+        val online = try {
+            withContext(Dispatchers.IO) { YouTube.resolve(video.url, Store.maxHeight) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return
+        }
+        if (Playback.index == position) Playback.details = online.details.copy(heights = emptyList())
     }
 
     fun reload() = playAt(Playback.index, player.currentPosition)

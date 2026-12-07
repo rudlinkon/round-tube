@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -78,6 +79,7 @@ fun VideoInfo(modifier: Modifier, openChannel: (Channel) -> Unit) {
                 onClick = { Store.toggleSaved(video) },
                 label = { Text(if (Store.isSaved(video.url)) "Saved" else "Save") },
             )
+            if (!video.live) DownloadChip(video)
             FilterChip(
                 Store.autoplay,
                 onClick = { Store.changeAutoplay(!Store.autoplay) },
@@ -97,6 +99,28 @@ fun VideoInfo(modifier: Modifier, openChannel: (Channel) -> Unit) {
             )
         }
     }
+}
+
+@Composable
+private fun DownloadChip(video: Video) {
+    val context = LocalContext.current
+    val download = Downloads.find(video.url)
+    FilterChip(
+        download?.status == DownloadStatus.DONE,
+        // Starts a download, or tries a failed one again; deleting is done in the Library.
+        onClick = { Downloads.start(context, video) },
+        label = {
+            Text(
+                when (download?.status) {
+                    null -> "Download"
+                    DownloadStatus.QUEUED -> "Waiting"
+                    DownloadStatus.RUNNING -> "Downloading ${(download.progress * 100).toInt()}%"
+                    DownloadStatus.DONE -> "Downloaded"
+                    DownloadStatus.FAILED -> "Retry download"
+                },
+            )
+        },
+    )
 }
 
 @Composable

@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -180,7 +181,7 @@ fun ListPageContent(page: ListPage, open: (Item) -> Unit) {
 @Composable
 fun LibraryPage(open: (Item) -> Unit) {
     var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("History", "Saved", "Subscriptions")
+    val tabs = listOf("History", "Downloads", "Saved", "Subscriptions")
     Column {
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
@@ -190,9 +191,10 @@ fun LibraryPage(open: (Item) -> Unit) {
                 FilterChip(tab == i, onClick = { tab = i }, label = { Text(name) })
             }
         }
+        if (tab == 1) return@Column DownloadList()
         val items: List<Item> = when (tab) {
             0 -> Store.history
-            1 -> Store.saved
+            2 -> Store.saved
             else -> Store.subscriptions
         }
         LazyColumn(Modifier.fillMaxSize()) {
@@ -203,7 +205,57 @@ fun LibraryPage(open: (Item) -> Unit) {
             itemsIndexed(items) { i, item ->
                 ItemRow(item) {
                     // Saved videos play on as a queue, like a playlist.
-                    if (tab == 1) Playback.play(Store.saved.toList(), i) else open(item)
+                    if (tab == 2) Playback.play(Store.saved.toList(), i) else open(item)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadList() {
+    val context = LocalContext.current
+    LazyColumn(Modifier.fillMaxSize()) {
+        if (Downloads.items.isEmpty()) item { Text("No downloads yet", Modifier.padding(16.dp)) }
+        itemsIndexed(Downloads.items) { _, download ->
+            Column {
+                ItemRow(download.video) {
+                    // Finished downloads play on as a queue; the rest cannot play yet.
+                    val ready = Downloads.items.filter { it.status == DownloadStatus.DONE }.map { it.video }
+                    val at = ready.indexOf(download.video)
+                    if (at >= 0) Playback.play(ready, at)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        when (download.status) {
+                            DownloadStatus.QUEUED -> "Waiting"
+                            DownloadStatus.RUNNING -> "Downloading ${(download.progress * 100).toInt()}%"
+                            DownloadStatus.DONE -> "Downloaded"
+                            DownloadStatus.FAILED -> "Failed: ${download.error.orEmpty()}"
+                        },
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (download.status == DownloadStatus.FAILED) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                    )
+                    if (download.status == DownloadStatus.FAILED) {
+                        TextButton(onClick = { Downloads.start(context, download.video) }) { Text("Retry") }
+                    }
+                    TextButton(onClick = { Downloads.remove(download) }) { Text("Delete") }
+                }
+                if (download.status == DownloadStatus.RUNNING) {
+                    LinearProgressIndicator(
+                        progress = { download.progress },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    )
                 }
             }
         }

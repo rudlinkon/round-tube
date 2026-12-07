@@ -55,6 +55,7 @@ possible without a Google account.
 | `YouTube.kt` | All calls to YouTube: feeds, search, channel, playlist, comments, stream lookup |
 | `Store.kt` | History, saved videos, subscriptions and settings on the device |
 | `PlaybackService.kt` | The player, the queue, autoplay, retry after errors |
+| `Downloads.kt` | Offline downloads: the list, the file transfer, the download service |
 | `MainActivity.kt` | Activity, navigation, search bar, screen layout |
 | `Browse.kt` | Home, result lists, channel, playlist, library, up next, comments |
 | `VideoInfo.kt` | Title, channel, actions and description under the player |
@@ -73,6 +74,22 @@ possible without a Google account.
 - After a playback error the service looks the video up again and resumes at
   the same position, up to two times per video. This covers expired stream
   URLs and occasional decoder failures.
+
+## Offline downloads
+
+- A download saves the picture stream and the sound stream as two files in
+  the app's own folder on the device (`Android/data/com.roundtube/files/downloads`).
+  They are removed when the app is uninstalled.
+- The files are fetched in pieces of 8 MB with HTTP range requests, because
+  YouTube slows down a download that asks for a whole file at once.
+- A foreground service (`DownloadService`, type `dataSync`) keeps downloads
+  going, one video at a time, while another app is in front.
+- A lost connection is retried in place. A download cut off by an app stop is
+  shown as failed and can be retried; it continues its partial files when the
+  same streams are on offer.
+- The quality is the one set in the app at the time of the download.
+- A downloaded video always plays from its files. With a connection the
+  description and related videos are fetched as well.
 
 ## Limits
 

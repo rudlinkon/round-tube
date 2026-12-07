@@ -89,6 +89,8 @@ data class Streams(
     val audioUrl: String?,
     val isHls: Boolean,
     val subtitles: List<Subtitle>,
+    /** Identifies the chosen streams, so a download can tell whether it may continue its files. */
+    val key: String = "",
 )
 
 class Resolved(val details: Details, val streams: Streams)
@@ -205,14 +207,17 @@ object YouTube {
         val picture = videoOnly.filter { it.height == height }
             .let { same -> same.firstOrNull { it.codec?.startsWith("avc") == true } ?: same.firstOrNull() }
         if (audio != null && picture != null) {
-            return Resolved(details, Streams(picture.content, audio.content, isHls = false, subtitles = subtitles))
+            return Resolved(
+                details,
+                Streams(picture.content, audio.content, isHls = false, subtitles = subtitles, key = "${picture.itag}+${audio.itag}"),
+            )
         }
 
         val muxed = info.videoStreams
             .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             .maxByOrNull { it.height }
             ?: error("No playable stream found")
-        return Resolved(details, Streams(muxed.content, null, isHls = false, subtitles = subtitles))
+        return Resolved(details, Streams(muxed.content, null, isHls = false, subtitles = subtitles, key = "${muxed.itag}"))
     }
 
     private fun feed(

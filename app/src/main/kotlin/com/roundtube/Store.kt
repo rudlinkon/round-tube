@@ -84,11 +84,11 @@ object Store {
         prefs.edit().putString(key, array.toString()).apply()
     }
 
-    private fun json(v: Video) = JSONObject()
+    fun json(v: Video): JSONObject = JSONObject()
         .put("url", v.url).put("title", v.title).put("uploader", v.uploader)
         .putOpt("uploaderUrl", v.uploaderUrl).put("duration", v.durationSec).putOpt("thumbnail", v.thumbnail)
 
-    private fun video(o: JSONObject) = Video(
+    fun video(o: JSONObject) = Video(
         o.getString("url"), o.optString("title"), o.optString("uploader"),
         o.optString("uploaderUrl").ifEmpty { null }, o.optLong("duration"),
         o.optString("thumbnail").ifEmpty { null },
