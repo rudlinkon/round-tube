@@ -1,0 +1,103 @@
+# RoundTube plan
+
+## Problem
+
+The car has a Nakamichi Android head unit. The YouTube app stops playing as
+soon as it leaves the screen: when the reverse camera or the 360-degree camera
+app opens (reverse gear, indicator), and equally when any other app is opened.
+
+The cause is the YouTube app itself. Without YouTube Premium it pauses whenever
+it goes to the background. The head unit and the camera apps are not at fault.
+
+## Goal
+
+An Android app for the head unit that plays YouTube videos and keeps playing
+when another app takes the screen. Sound continues while the other app is in
+front; the picture is back when RoundTube returns to the front.
+
+Beyond that, the app should cover as much of everyday YouTube use as is
+possible without a Google account.
+
+## Approach
+
+- The player lives in a foreground service (`MediaSessionService`, type
+  `mediaPlayback`), not in the activity. Android keeps such a service running
+  when the activity goes to the background.
+- The activity holds only a `MediaController`, a remote control for that
+  player.
+- The player does not handle audio focus (`handleAudioFocus = false`), so it
+  does not pause when a camera app asks for focus.
+- The service chooses the next video itself, so the queue and autoplay advance
+  without the activity.
+- NewPipeExtractor reads YouTube's pages and returns search results, feeds,
+  channel and playlist contents, comments and direct stream URLs. No API key
+  and no account are involved.
+
+## Stack
+
+| Part | Choice |
+| --- | --- |
+| Language | Kotlin |
+| UI | Jetpack Compose, Material 3 |
+| Player | Media3 ExoPlayer, Media3 Session, Media3 UI (`PlayerView`) |
+| YouTube data | NewPipeExtractor, with OkHttp as its HTTP transport |
+| Images | Coil |
+| Storage | `SharedPreferences` holding JSON |
+| Build | Gradle 9.4.1, Android Gradle Plugin 9.2.1, JDK 17 or newer |
+| Android versions | minSdk 24 (Android 7), targetSdk 34, compileSdk 37 |
+
+## Structure
+
+| File | Role |
+| --- | --- |
+| `App.kt` | Starts the extractor and the local store |
+| `OkHttpDownloader.kt` | HTTP transport for the extractor |
+| `YouTube.kt` | All calls to YouTube: feeds, search, channel, playlist, comments, stream lookup |
+| `Store.kt` | History, saved videos, subscriptions and settings on the device |
+| `PlaybackService.kt` | The player, the queue, autoplay, retry after errors |
+| `MainActivity.kt` | Activity, navigation, search bar, screen layout |
+| `Browse.kt` | Home, result lists, channel, playlist, library, up next, comments |
+| `VideoInfo.kt` | Title, channel, actions and description under the player |
+| `Format.kt` | Number, duration and text formatting |
+
+## Playback details
+
+- Above 360p YouTube serves picture and sound as two streams. The service
+  plays them together with a `MergingMediaSource`.
+- The picture is capped at a chosen height, 720p by default, and H.264 is
+  preferred, because head units have weak decoders.
+- Live streams are played as HLS.
+- The player holds one video at a time, since every video needs a fresh URL
+  lookup. A `ForwardingPlayer` maps the next and previous commands (on-screen
+  buttons, notification, steering-wheel keys) to the app's own queue.
+- After a playback error the service looks the video up again and resumes at
+  the same position, up to two times per video. This covers expired stream
+  URLs and occasional decoder failures.
+
+## Limits
+
+- No Google account login. So there is no personal home feed, no liking, no
+  writing comments, and no sync of subscriptions or history with YouTube.
+  Subscriptions, saved videos and history exist only on the device.
+- While another app is in front, only the sound plays.
+- Because audio focus is ignored, the app also keeps playing during phone
+  calls and over other music apps; it has to be paused by hand.
+- Whether the head unit mutes media sound while the camera is shown is a
+  firmware setting ("reverse mute") and outside this app's control.
+
+## Risks
+
+- Background playback and reading YouTube's pages are against YouTube's terms
+  of service. The app is for personal use and cannot go on the Play Store.
+  YouTube Premium is the official way to get background playback.
+- YouTube changes its pages often, which breaks the extractor. The fix is to
+  raise the NewPipeExtractor version and build again.
+- Head units from Chinese platforms may stop background apps to save memory.
+  A battery-optimisation exemption may be needed on the real device.
+
+## Install
+
+1. Build: `./gradlew assembleDebug` with `JAVA_HOME` pointing at JDK 17 or newer.
+2. Copy `app/build/outputs/apk/debug/app-debug.apk` to a USB stick.
+3. Open it with the head unit's file manager and allow installing from
+   unknown sources.
