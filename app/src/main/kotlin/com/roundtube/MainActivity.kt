@@ -9,32 +9,39 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,14 +54,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -77,7 +87,7 @@ class MainActivity : ComponentActivity() {
         }
         if (savedInstanceState == null) incomingLink = linkFrom(intent)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            AppTheme {
                 Surface(Modifier.fillMaxSize()) {
                     Screen(controller, incomingLink) { incomingLink = null }
                 }
@@ -118,36 +128,70 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class Tab(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Filled.Home),
+    SUBSCRIPTIONS("Subscriptions", AppIcons.Subscriptions),
+    DOWNLOADS("Downloads", AppIcons.Download),
+    LIBRARY("You", Icons.Filled.AccountCircle),
+}
+
 @Composable
 private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHandled: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val stack = remember { mutableStateListOf<Page>(Home) }
+    val home = remember { HomeState() }
+    var tab by remember { mutableStateOf(Tab.HOME) }
+    // Search results, channels and playlists opened on top of the current tab.
+    val stack = remember { mutableStateListOf<ListPage>() }
+    // True while the playing video fills the screen; false while it sits in the mini player.
+    var watching by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var searchText by remember { mutableStateOf("") }
+    var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    val keyboard = LocalSoftwareKeyboardController.current
     val hasMedia = Playback.index >= 0
 
-    /** Brings [page] to the top; a page already in the stack moves instead of repeating. */
-    fun show(page: Page) {
-        stack.removeAll { it === page }
-        stack.add(page)
+    val subscribed = Store.subscriptions.toList()
+    val subscriptionFeed = remember(subscribed.map { it.url }) { PagedState { YouTube.subscriptionFeed(subscribed) } }
+
+    fun select(target: Tab) {
+        stack.clear()
+        searching = false
+        watching = false
+        tab = target
     }
 
-    fun open(item: Item) = when (item) {
-        is Video -> Playback.play(item)
-        is Channel -> show(channelPage(item.url, item.title))
-        is Playlist -> show(playlistPage(item.url, item.title))
+    val actions = remember {
+        Actions(
+            open = { item ->
+                when (item) {
+                    is Video -> { Playback.play(item); watching = true }
+                    is Channel -> { stack.add(channelPage(item.url, item.title)); watching = false }
+                    is Playlist -> { stack.add(playlistPage(item.url, item.title)); watching = false }
+                }
+            },
+            play = { videos, at -> Playback.play(videos, at); watching = true },
+            goToDownloads = { select(Tab.DOWNLOADS) },
+        )
     }
 
     /** Runs what was typed: a search, or a pasted link to a video, channel or playlist. */
     fun submit(text: String) {
         val query = text.trim()
         if (query.isEmpty()) return
-        if (!query.startsWith("http")) return show(searchPage(query))
+        keyboard?.hide()
+        searching = false
+        if (!query.startsWith("http")) {
+            searchText = query
+            stack.add(searchPage(query))
+            return
+        }
         scope.launch {
             val type = withContext(Dispatchers.IO) { runCatching { YouTube.linkType(query) }.getOrNull() }
             when (type) {
-                LinkType.CHANNEL -> show(channelPage(query, "Channel"))
-                LinkType.PLAYLIST -> show(playlistPage(query, "Playlist"))
-                else -> Playback.play(Video(query))
+                LinkType.CHANNEL -> stack.add(channelPage(query, "Channel"))
+                LinkType.PLAYLIST -> stack.add(playlistPage(query, "Playlist"))
+                else -> actions.open(Video(query))
             }
         }
     }
@@ -160,160 +204,171 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
         }
     }
 
-    // A closed video leaves fullscreen too, or the lists would stay hidden next time.
+    // A closed video leaves the watch page and fullscreen.
     LaunchedEffect(hasMedia) {
-        if (!hasMedia) fullscreen = false
-    }
-
-    BackHandler(enabled = stack.size > 1 && !fullscreen) { stack.removeAt(stack.lastIndex) }
-
-    val player: @Composable (Modifier) -> Unit = { modifier ->
-        AndroidView(
-            modifier = modifier,
-            factory = { context ->
-                PlayerView(context).apply {
-                    keepScreenOn = true
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                    setShowSubtitleButton(true)
-                    setFullscreenButtonClickListener { fullscreen = it }
-                }
-            },
-            update = { it.player = controller },
-        )
-    }
-    val browser: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier) {
-            var searching by remember { mutableStateOf(false) }
-            var suggestions by remember { mutableStateOf(emptyList<String>()) }
-            var picked by remember { mutableStateOf<String?>(null) }
-            TopBar(
-                canGoBack = stack.size > 1,
-                hasMedia = hasMedia,
-                current = stack.last(),
-                onBack = { stack.removeAt(stack.lastIndex) },
-                onShow = ::show,
-                onSubmit = ::submit,
-                onSuggestions = { active, list -> searching = active; suggestions = list },
-                picked = picked,
-            )
-            if (searching && suggestions.isNotEmpty()) {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(suggestions) { suggestion ->
-                        Text(
-                            suggestion,
-                            Modifier.fillMaxWidth().clickable {
-                                picked = suggestion
-                                submit(suggestion)
-                            }.padding(16.dp),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                }
-            } else {
-                when (val page = stack.last()) {
-                    Home -> HomePage(::open)
-                    Library -> LibraryPage(::open)
-                    UpNext -> UpNextPage(::open)
-                    Comments -> CommentsPage()
-                    is ListPage -> ListPageContent(page, ::open)
-                }
-            }
+        if (!hasMedia) {
+            watching = false
+            fullscreen = false
         }
     }
-    val showBrowser = !(fullscreen && hasMedia)
-    val openChannel: (Channel) -> Unit = { show(channelPage(it.url, it.title)) }
+
+    LaunchedEffect(searchText, searching) {
+        if (!searching || searchText.isBlank() || searchText.startsWith("http")) {
+            suggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(300) // wait for a pause in typing
+        suggestions = withContext(Dispatchers.IO) { runCatching { YouTube.suggestions(searchText) }.getOrDefault(emptyList()) }
+    }
+
+    val expanded = hasMedia && watching
+    BackHandler(enabled = !fullscreen && (expanded || searching || stack.isNotEmpty() || tab != Tab.HOME)) {
+        when {
+            expanded -> watching = false
+            searching -> searching = false
+            stack.isNotEmpty() -> stack.removeAt(stack.lastIndex)
+            else -> tab = Tab.HOME
+        }
+    }
+
+    if (expanded) {
+        WatchPage(controller, fullscreen, { fullscreen = it }, onMinimize = { watching = false }, actions)
+        return
+    }
+
+    val content: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier) {
+            TopBar(
+                searching = searching,
+                text = searchText,
+                page = stack.lastOrNull(),
+                onText = { searchText = it },
+                onSearch = { searching = true },
+                onBack = { if (searching) searching = false else stack.removeAt(stack.lastIndex) },
+                onSubmit = ::submit,
+            )
+            if (!Net.online) {
+                Text(
+                    "No connection", Modifier.fillMaxWidth().background(Raised).padding(4.dp),
+                    style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                val page = stack.lastOrNull()
+                when {
+                    searching -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(suggestions) { suggestion ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { submit(suggestion) }.padding(16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                Icon(Icons.Filled.Search, contentDescription = null, tint = Muted)
+                                Text(suggestion, style = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
+                    }
+                    page != null -> ListPageContent(page, actions)
+                    tab == Tab.HOME -> HomePage(home, actions)
+                    tab == Tab.SUBSCRIPTIONS -> SubscriptionsPage(subscriptionFeed, actions)
+                    tab == Tab.DOWNLOADS -> DownloadsPage(actions)
+                    else -> LibraryPage(actions)
+                }
+            }
+            if (hasMedia) MiniPlayer(controller, onExpand = { watching = true })
+        }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth > maxHeight) {
             Row {
-                if (hasMedia) {
-                    Column(Modifier.weight(1.4f).fillMaxHeight()) {
-                        player(if (showBrowser) Modifier.fillMaxWidth().aspectRatio(16 / 9f) else Modifier.fillMaxSize())
-                        if (showBrowser) VideoInfo(Modifier.weight(1f), openChannel)
-                    }
+                Column(Modifier.width(88.dp).fillMaxHeight().padding(top = 8.dp)) {
+                    Tab.entries.forEach { NavItem(it, tab == it, Modifier.fillMaxWidth().height(72.dp)) { select(it) } }
                 }
-                if (showBrowser) browser(Modifier.weight(1f).fillMaxHeight())
+                content(Modifier.weight(1f).fillMaxHeight())
             }
         } else {
             Column {
-                if (hasMedia) {
-                    player(if (showBrowser) Modifier.fillMaxWidth().aspectRatio(16 / 9f) else Modifier.fillMaxSize())
-                    if (showBrowser) VideoInfo(Modifier.heightIn(max = 210.dp), openChannel)
+                content(Modifier.weight(1f).fillMaxWidth())
+                Row(Modifier.fillMaxWidth().height(56.dp)) {
+                    Tab.entries.forEach { NavItem(it, tab == it, Modifier.weight(1f).fillMaxHeight()) { select(it) } }
                 }
-                if (showBrowser) browser(Modifier.weight(1f).fillMaxWidth())
             }
         }
     }
 }
 
 @Composable
+private fun NavItem(tab: Tab, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val color = if (selected) Color.White else Muted
+    Column(
+        modifier.clickable(onClick = onClick),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(tab.icon, contentDescription = null, tint = color)
+        Text(tab.label, color = color, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
+}
+
+@Composable
 private fun TopBar(
-    canGoBack: Boolean,
-    hasMedia: Boolean,
-    current: Page,
+    searching: Boolean,
+    text: String,
+    /** The page open on top of the tabs, if any. */
+    page: ListPage?,
+    onText: (String) -> Unit,
+    onSearch: () -> Unit,
     onBack: () -> Unit,
-    onShow: (Page) -> Unit,
     onSubmit: (String) -> Unit,
-    /** Whether the user is typing a search, and what to suggest for its text. */
-    onSuggestions: (Boolean, List<String>) -> Unit,
-    /** Set to put a tapped suggestion in the box and close the keyboard. */
-    picked: String?,
 ) {
-    var text by remember { mutableStateOf("") }
-    // True from the first keystroke until the search is sent or the user goes elsewhere.
-    var typing by remember { mutableStateOf(false) }
-    val keyboard = LocalSoftwareKeyboardController.current
-    // Clearing focus alone hands it straight back to the only text field, so
-    // focus is parked on an invisible element instead.
-    val focusSink = remember { FocusRequester() }
-    val done = {
-        typing = false
-        focusSink.requestFocus()
-        keyboard?.hide()
-    }
-
-    LaunchedEffect(picked) {
-        if (picked != null) {
-            text = picked
-            done()
+    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (searching || page != null) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
         }
-    }
-    LaunchedEffect(text, typing) {
-        if (!typing || text.isBlank() || text.startsWith("http")) return@LaunchedEffect onSuggestions(typing, emptyList())
-        delay(300) // wait for a pause in typing
-        val list = withContext(Dispatchers.IO) { runCatching { YouTube.suggestions(text) }.getOrDefault(emptyList()) }
-        onSuggestions(true, list)
-    }
-
-    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.focusRequester(focusSink).focusable())
-            if (canGoBack) TextButton(onClick = { done(); onBack() }) { Text("Back") }
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it; typing = true },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Search YouTube or paste a link") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { done(); onSubmit(text) }),
+        when {
+            searching -> {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                TextField(
+                    value = text,
+                    onValueChange = onText,
+                    modifier = Modifier.weight(1f).focusRequester(focus),
+                    placeholder = { Text("Search") },
+                    singleLine = true,
+                    shape = CircleShape,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Raised,
+                        unfocusedContainerColor = Raised,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        cursorColor = Color.White,
+                    ),
+                    trailingIcon = {
+                        if (text.isNotEmpty()) {
+                            IconButton(onClick = { onText("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear") }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSubmit(text) }),
+                )
+            }
+            page != null -> Text(
+                page.title,
+                // Tapping the text of a search opens it for editing, as on YouTube.
+                Modifier.weight(1f).clickable(enabled = page.query != null, onClick = onSearch).padding(8.dp),
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-        }
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val tabs = buildList {
-                add(Home to "Home")
-                if (hasMedia) {
-                    add(UpNext to "Up next")
-                    add(Comments to "Comments")
+            else -> Row(
+                Modifier.weight(1f).padding(start = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(28.dp).background(Accent, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
-                add(Library to "Library")
-            }
-            tabs.forEach { (page, name) ->
-                FilterChip(current === page, onClick = { done(); onShow(page) }, label = { Text(name) })
+                Text("RoundTube", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
         }
+        if (!searching) IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = "Search") }
     }
 }

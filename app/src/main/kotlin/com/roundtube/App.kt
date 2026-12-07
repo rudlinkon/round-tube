@@ -9,6 +9,7 @@ import java.util.Locale
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        Net.init(this)
         Store.init(this)
         Downloads.init(this)
         // The device's country decides which regional feeds YouTube returns.

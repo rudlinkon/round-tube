@@ -1,0 +1,96 @@
+package com.roundtube
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
+
+val Accent = Color(0xFFFF0033)
+val Raised = Color(0xFF272727)
+val Muted = Color(0xFFAAAAAA)
+
+private val Colors = darkColorScheme(
+    primary = Color.White,
+    onPrimary = Color.Black,
+    background = Color(0xFF0F0F0F),
+    onBackground = Color(0xFFF1F1F1),
+    surface = Color(0xFF0F0F0F),
+    onSurface = Color(0xFFF1F1F1),
+    surfaceVariant = Raised,
+    onSurfaceVariant = Muted,
+    surfaceContainer = Color(0xFF212121),
+    surfaceContainerHigh = Color(0xFF212121),
+    surfaceContainerHighest = Raised,
+    outline = Color(0xFF3F3F3F),
+    error = Color(0xFFFF6B6B),
+)
+
+@Composable
+fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = Colors, content = content)
+
+/** Rounded button used for filters and actions: white when [selected], dark grey otherwise. */
+@Composable
+fun Pill(text: String, selected: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (selected) Color.White else Raised,
+        contentColor = if (selected) Color.Black else Color.White,
+    ) {
+        Row(
+            Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(18.dp)) }
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+/** Icons the basic Material set lacks. */
+object AppIcons {
+    val Download = vector {
+        moveTo(11f, 4f); horizontalLineToRelative(2f); verticalLineToRelative(8f); horizontalLineToRelative(3f)
+        lineToRelative(-4f, 4f); lineToRelative(-4f, -4f); horizontalLineToRelative(3f); close()
+        moveTo(5f, 18f); horizontalLineToRelative(14f); verticalLineToRelative(2f); horizontalLineToRelative(-14f); close()
+    }
+    val Subscriptions = vector(evenOdd = true) {
+        moveTo(6f, 3f); horizontalLineToRelative(12f); verticalLineToRelative(1.5f); horizontalLineToRelative(-12f); close()
+        moveTo(4f, 6.5f); horizontalLineToRelative(16f); verticalLineToRelative(1.5f); horizontalLineToRelative(-16f); close()
+        moveTo(3f, 10f); horizontalLineToRelative(18f); verticalLineToRelative(11f); horizontalLineToRelative(-18f); close()
+        moveTo(10f, 12.5f); lineToRelative(5.5f, 3f); lineToRelative(-5.5f, 3f); close()
+    }
+    val Pause = vector {
+        moveTo(6f, 5f); horizontalLineToRelative(4f); verticalLineToRelative(14f); horizontalLineToRelative(-4f); close()
+        moveTo(14f, 5f); horizontalLineToRelative(4f); verticalLineToRelative(14f); horizontalLineToRelative(-4f); close()
+    }
+
+    private fun vector(evenOdd: Boolean = false, block: PathBuilder.() -> Unit): ImageVector =
+        ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    pathFillType = if (evenOdd) PathFillType.EvenOdd else PathFillType.NonZero,
+                    pathBuilder = block,
+                )
+            }
+            .build()
+}

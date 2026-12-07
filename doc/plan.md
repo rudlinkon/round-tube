@@ -56,9 +56,12 @@ possible without a Google account.
 | `Store.kt` | History, saved videos, subscriptions and settings on the device |
 | `PlaybackService.kt` | The player, the queue, autoplay, retry after errors |
 | `Downloads.kt` | Offline downloads: the list, the file transfer, the download service |
-| `MainActivity.kt` | Activity, navigation, search bar, screen layout |
-| `Browse.kt` | Home, result lists, channel, playlist, library, up next, comments |
-| `VideoInfo.kt` | Title, channel, actions and description under the player |
+| `MainActivity.kt` | Activity, navigation tabs, top bar, search |
+| `Browse.kt` | Home, subscriptions, downloads, library, result lists, video cards |
+| `Watch.kt` | Watch page (player, details, up next, comments) and the mini player |
+| `Paging.kt` | Page-by-page loading and the offline and error messages |
+| `Net.kt` | Whether the device is connected |
+| `Theme.kt` | Colours, pill buttons and extra icons |
 | `Format.kt` | Number, duration and text formatting |
 
 ## Playback details
@@ -90,6 +93,25 @@ possible without a Google account.
 - The quality is the one set in the app at the time of the download.
 - A downloaded video always plays from its files. With a connection the
   description and related videos are fetched as well.
+
+## Screens
+
+- The look follows YouTube's layout without using its name or logo: a dark
+  theme, large video cards, pill-shaped filters, and four tabs (Home,
+  Subscriptions, Downloads, You) at the bottom, or down the left side on a
+  wide screen.
+- Playing a video opens the watch page. On a wide screen the player and the
+  details are on the left, up next and comments on the right.
+- Back, or the arrow on the player, shrinks the video to a mini player bar so
+  browsing can continue. The X on that bar closes the video.
+
+## Without a connection
+
+- Pages that need the internet show "You're offline" with a Retry button and,
+  where it helps, a button to the downloads. No raw error text is shown.
+- A thin "No connection" bar sits under the top bar.
+- Pages reload by themselves when the connection returns.
+- Downloads, history and saved videos work without a connection.
 
 ## Limits
 

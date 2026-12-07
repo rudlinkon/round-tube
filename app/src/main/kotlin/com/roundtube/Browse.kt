@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,23 +14,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,64 +39,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-/** A list that loads page by page and keeps what it loaded while the user is elsewhere. */
-class PagedState<T>(private val first: () -> Paged<T>) {
-    private val scope = MainScope()
-    private var more: (() -> Paged<T>)? = null
-    private var started = false
-
-    val items = mutableStateListOf<T>()
-    var loading by mutableStateOf(false)
-        private set
-    var error by mutableStateOf<String?>(null)
-        private set
-    val hasMore get() = !started || more != null
-
-    fun loadNext() {
-        if (loading) return
-        val fetch = (if (started) more else first) ?: return
-        loading = true
-        error = null
-        scope.launch {
-            try {
-                val page = withContext(Dispatchers.IO) { fetch() }
-                items += page.items
-                more = page.more
-                started = true
-            } catch (e: Exception) {
-                error = e.message ?: e.toString()
-            }
-            loading = false
-        }
-    }
-}
-
-sealed interface Page
-data object Home : Page
-data object Library : Page
-data object UpNext : Page
-data object Comments : Page
-
-/** Search results, a channel or a playlist. */
+/** Search results, a channel or a playlist: a page opened on top of the main tabs. */
 class ListPage(
     val title: String,
+    /** The search text, for a results page. */
+    val query: String? = null,
     /** Playlist behaviour: tapping a video queues the whole list from there. */
     val queueAll: Boolean = false,
     load: (ListPage) -> Feed,
-) : Page {
+) {
     var channel by mutableStateOf<Channel?>(null)
     val feed = PagedState { load(this) }
 }
 
-fun searchPage(query: String) = ListPage("Results for \"$query\"") { YouTube.search(query) }
+fun searchPage(query: String) = ListPage(query, query = query) { YouTube.search(query) }
 
 fun channelPage(url: String, name: String) = ListPage(name) { page ->
     YouTube.channel(url).also { page.channel = it.channel }.feed
@@ -104,157 +66,188 @@ fun channelPage(url: String, name: String) = ListPage(name) { page ->
 
 fun playlistPage(url: String, name: String) = ListPage(name, queueAll = true) { YouTube.playlist(url) }
 
-/** Rows of [state], then a footer that fetches the next page once it scrolls into view. */
-fun <T> LazyListScope.paged(state: PagedState<T>, row: @Composable (Int, T) -> Unit) {
-    itemsIndexed(state.items) { index, item -> row(index, item) }
-    item {
-        when {
-            state.loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
-            state.error != null -> Column(Modifier.padding(12.dp)) {
-                Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = state::loadNext) { Text("Retry") }
-            }
-            state.hasMore -> LaunchedEffect(state.items.size) { state.loadNext() }
-            state.items.isEmpty() -> Text("Nothing here", Modifier.padding(16.dp))
-        }
+/** The public feeds on the home tab. Kept outside the page so they survive tab changes. */
+class HomeState {
+    val kiosks = runCatching { YouTube.kiosks() }.getOrDefault(emptyList())
+    val feeds = kiosks.associate { (id, _) -> id to PagedState { YouTube.kiosk(id) } }
+    var selected by mutableStateOf(kiosks.firstOrNull()?.first)
+}
+
+/** What the pages need from the screen around them. */
+class Actions(
+    val open: (Item) -> Unit,
+    val play: (List<Video>, Int) -> Unit,
+    val goToDownloads: () -> Unit,
+)
+
+/** Large cards in as many columns as fit, loading more at the end. */
+@Composable
+fun FeedGrid(
+    state: PagedState<Item>,
+    actions: Actions,
+    header: (@Composable () -> Unit)? = null,
+    onItem: (Item) -> Unit = actions.open,
+) {
+    LazyVerticalGrid(
+        GridCells.Adaptive(240.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        header?.let { item(span = { GridItemSpan(maxLineSpan) }) { it() } }
+        items(state.items) { item -> ItemCard(item) { onItem(item) } }
+        pagedFooter(state, actions.goToDownloads)
     }
 }
 
 @Composable
-fun HomePage(open: (Item) -> Unit) {
-    val kiosks = remember { runCatching { YouTube.kiosks() }.getOrDefault(emptyList()) }
-    val feeds = remember { kiosks.associate { (id, _) -> id to PagedState { YouTube.kiosk(id) } } }
-    var selected by remember { mutableStateOf(kiosks.firstOrNull()?.first) }
-
+fun HomePage(home: HomeState, actions: Actions) {
     Column {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            kiosks.forEach { (id, name) ->
-                FilterChip(selected == id, onClick = { selected = id }, label = { Text(name) })
-            }
+        PillRow {
+            home.kiosks.forEach { (id, name) -> Pill(name, home.selected == id) { home.selected = id } }
         }
-        feeds[selected]?.let { feed ->
-            LazyColumn(Modifier.fillMaxSize()) {
-                paged(feed) { _, item -> ItemRow(item) { open(item) } }
-            }
-        }
+        home.feeds[home.selected]?.let { FeedGrid(it, actions) }
     }
 }
 
 @Composable
-fun ListPageContent(page: ListPage, open: (Item) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                page.channel?.let { Avatar(it.thumbnail, 48) }
-                Column(Modifier.weight(1f)) {
-                    Text(page.channel?.title ?: page.title, style = MaterialTheme.typography.titleLarge, maxLines = 2)
-                    page.channel?.takeIf { it.subscribers >= 0 }?.let {
-                        Text("${formatCount(it.subscribers)} subscribers", style = MaterialTheme.typography.bodyMedium)
+fun ListPageContent(page: ListPage, actions: Actions) {
+    val channel = page.channel
+    val showHeader = channel != null || page.queueAll
+    FeedGrid(
+        page.feed, actions,
+        header = if (!showHeader) null else {
+            {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    channel?.let { Avatar(it.thumbnail, 72) }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            channel?.title ?: page.title,
+                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2,
+                        )
+                        channel?.takeIf { it.subscribers >= 0 }?.let {
+                            Text("${formatCount(it.subscribers)} subscribers", color = Muted)
+                        }
+                    }
+                    channel?.let { SubscribeButton(it) }
+                    if (page.queueAll && page.feed.items.any { it is Video }) {
+                        Pill("Play all", selected = true) { actions.play(page.feed.items.filterIsInstance<Video>(), 0) }
                     }
                 }
-                page.channel?.let { SubscribeButton(it) }
-                if (page.queueAll && page.feed.items.any { it is Video }) {
-                    Button(onClick = { Playback.play(page.feed.items.filterIsInstance<Video>()) }) { Text("Play all") }
-                }
             }
-        }
-        paged(page.feed) { _, item ->
-            ItemRow(item) {
-                if (page.queueAll && item is Video) {
-                    val videos = page.feed.items.filterIsInstance<Video>()
-                    Playback.play(videos, videos.indexOf(item))
-                } else {
-                    open(item)
-                }
+        },
+        onItem = { item ->
+            if (page.queueAll && item is Video) {
+                val videos = page.feed.items.filterIsInstance<Video>()
+                actions.play(videos, videos.indexOf(item))
+            } else {
+                actions.open(item)
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
-fun LibraryPage(open: (Item) -> Unit) {
-    var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("History", "Downloads", "Saved", "Subscriptions")
-    Column {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            tabs.forEachIndexed { i, name ->
-                FilterChip(tab == i, onClick = { tab = i }, label = { Text(name) })
+fun SubscriptionsPage(feed: PagedState<Item>, actions: Actions) {
+    if (Store.subscriptions.isEmpty()) {
+        return Message("No subscriptions yet", "Subscribe to a channel and its newest videos show up here.")
+    }
+    FeedGrid(
+        feed, actions,
+        header = {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Store.subscriptions.forEach { channel ->
+                    Column(
+                        Modifier.width(76.dp).clickable { actions.open(channel) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Avatar(channel.thumbnail, 56)
+                        Text(
+                            channel.title, style = MaterialTheme.typography.labelSmall, color = Muted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
+        },
+    )
+}
+
+@Composable
+fun LibraryPage(actions: Actions) {
+    var showSaved by remember { mutableStateOf(false) }
+    Column {
+        PillRow {
+            Pill("History", !showSaved) { showSaved = false }
+            Pill("Saved", showSaved) { showSaved = true }
         }
-        if (tab == 1) return@Column DownloadList()
-        val items: List<Item> = when (tab) {
-            0 -> Store.history
-            2 -> Store.saved
-            else -> Store.subscriptions
-        }
+        val items: List<Video> = if (showSaved) Store.saved else Store.history
         LazyColumn(Modifier.fillMaxSize()) {
-            if (tab == 0 && items.isNotEmpty()) {
+            if (!showSaved && items.isNotEmpty()) {
                 item { TextButton(onClick = Store::clearHistory) { Text("Clear history") } }
             }
-            if (items.isEmpty()) item { Text("Nothing here yet", Modifier.padding(16.dp)) }
-            itemsIndexed(items) { i, item ->
-                ItemRow(item) {
-                    // Saved videos play on as a queue, like a playlist.
-                    if (tab == 2) Playback.play(Store.saved.toList(), i) else open(item)
+            if (items.isEmpty()) {
+                item {
+                    Message(
+                        if (showSaved) "No saved videos" else "No history yet",
+                        if (showSaved) "Videos you save show up here." else "Videos you watch show up here.",
+                    )
                 }
+            }
+            itemsIndexed(items) { i, video ->
+                // Saved videos play on as a queue, like a playlist.
+                ItemRow(video) { if (showSaved) actions.play(Store.saved.toList(), i) else actions.open(video) }
             }
         }
     }
 }
 
 @Composable
-private fun DownloadList() {
+fun DownloadsPage(actions: Actions) {
     val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize()) {
-        if (Downloads.items.isEmpty()) item { Text("No downloads yet", Modifier.padding(16.dp)) }
+        if (Downloads.items.isEmpty()) {
+            item { Message("No downloads yet", "Tap Download under a video to watch it without internet.") }
+        }
         itemsIndexed(Downloads.items) { _, download ->
             Column {
                 ItemRow(download.video) {
                     // Finished downloads play on as a queue; the rest cannot play yet.
                     val ready = Downloads.items.filter { it.status == DownloadStatus.DONE }.map { it.video }
                     val at = ready.indexOf(download.video)
-                    if (at >= 0) Playback.play(ready, at)
+                    if (at >= 0) actions.play(ready, at)
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val failed = download.status == DownloadStatus.FAILED
                     Text(
                         when (download.status) {
                             DownloadStatus.QUEUED -> "Waiting"
                             DownloadStatus.RUNNING -> "Downloading ${(download.progress * 100).toInt()}%"
                             DownloadStatus.DONE -> "Downloaded"
-                            DownloadStatus.FAILED -> "Failed: ${download.error.orEmpty()}"
+                            DownloadStatus.FAILED -> if (Net.online) "Download failed" else "Waiting for a connection"
                         },
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (download.status == DownloadStatus.FAILED) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 2,
+                        color = Muted,
+                        maxLines = 1,
                     )
-                    if (download.status == DownloadStatus.FAILED) {
-                        TextButton(onClick = { Downloads.start(context, download.video) }) { Text("Retry") }
-                    }
+                    if (failed) TextButton(onClick = { Downloads.start(context, download.video) }) { Text("Retry") }
                     TextButton(onClick = { Downloads.remove(download) }) { Text("Delete") }
                 }
                 if (download.status == DownloadStatus.RUNNING) {
                     LinearProgressIndicator(
                         progress = { download.progress },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        color = Accent,
                     )
                 }
             }
@@ -263,118 +256,109 @@ private fun DownloadList() {
 }
 
 @Composable
-fun UpNextPage(open: (Item) -> Unit) {
-    val queue = Playback.queue
-    val index = Playback.index
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (index < queue.lastIndex) {
-            item { SectionTitle("Queue") }
-            itemsIndexed(queue.drop(index + 1)) { i, video ->
-                ItemRow(video) { Playback.jumpTo(index + 1 + i) }
-            }
-        }
-        item { SectionTitle("Related") }
-        itemsIndexed(Playback.details?.related.orEmpty()) { _, item -> ItemRow(item) { open(item) } }
-    }
-}
-
-@Composable
-fun CommentsPage() {
-    val url = Playback.details?.video?.url ?: return
-    val state = remember(url) { PagedState { YouTube.comments(url) } }
-    LazyColumn(Modifier.fillMaxSize()) {
-        paged(state) { _, comment ->
-            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Avatar(comment.avatar, 36)
-                Column {
-                    Text(
-                        joinDots(if (comment.pinned) "Pinned" else null, comment.author, comment.date),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(comment.text, style = MaterialTheme.typography.bodyMedium)
-                    if (comment.likes.isNotEmpty()) {
-                        Text("${comment.likes} likes", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SectionTitle(text: String) {
-    Text(text, Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium)
+fun PillRow(content: @Composable () -> Unit) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
 }
 
 @Composable
 fun Avatar(url: String?, sizeDp: Int) {
     AsyncImage(
         url, contentDescription = null,
-        modifier = Modifier.size(sizeDp.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.size(sizeDp.dp).clip(CircleShape).background(Raised),
         contentScale = ContentScale.Crop,
     )
 }
 
 @Composable
 fun SubscribeButton(channel: Channel) {
-    if (Store.isSubscribed(channel.url)) {
-        OutlinedButton(onClick = { Store.toggleSubscribed(channel) }) { Text("Subscribed") }
-    } else {
-        Button(onClick = { Store.toggleSubscribed(channel) }) { Text("Subscribe") }
-    }
+    val subscribed = Store.isSubscribed(channel.url)
+    Pill(if (subscribed) "Subscribed" else "Subscribe", selected = !subscribed) { Store.toggleSubscribed(channel) }
 }
 
 @Composable
-fun ItemRow(item: Item, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (item is Channel) {
-            Box(Modifier.width(160.dp), contentAlignment = Alignment.Center) { Avatar(item.thumbnail, 72) }
-        } else {
-            Box(Modifier.width(160.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(8.dp))) {
-                AsyncImage(
-                    item.thumbnail, contentDescription = null,
-                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentScale = ContentScale.Crop,
+private fun Thumbnail(item: Item, modifier: Modifier) {
+    Box(modifier.aspectRatio(16 / 9f).clip(RoundedCornerShape(12.dp)).background(Raised)) {
+        AsyncImage(item.thumbnail, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        val badge = when (item) {
+            is Video -> if (item.live) "LIVE" else formatDuration(item.durationSec)
+            is Playlist -> if (item.count > 0) "${item.count} videos" else "Playlist"
+            else -> ""
+        }
+        if (badge.isNotEmpty()) {
+            Text(
+                badge,
+                Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                    .background(if (badge == "LIVE") Accent else Color.Black.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 4.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+    }
+}
+
+private fun subtitle(item: Item): String = when (item) {
+    is Video -> joinDots(
+        item.uploader,
+        formatCount(item.views).takeIf { it.isNotEmpty() }?.let { if (item.live) "$it watching" else "$it views" },
+        item.uploaded,
+    )
+    is Channel -> formatCount(item.subscribers).takeIf { it.isNotEmpty() }?.let { "$it subscribers" } ?: "Channel"
+    is Playlist -> joinDots("Playlist", item.uploader)
+}
+
+/** Big card for feeds: picture on top, channel picture, title and details below. */
+@Composable
+fun ItemCard(item: Item, onClick: () -> Unit) {
+    if (item is Channel) {
+        return Column(
+            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Avatar(item.thumbnail, 96)
+            Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, textAlign = TextAlign.Center)
+            Text(subtitle(item), color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Thumbnail(item, Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (item is Video) Avatar(item.uploaderAvatar, 36)
+            Column {
+                Text(
+                    item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                val badge = when (item) {
-                    is Video -> if (item.live) "LIVE" else formatDuration(item.durationSec)
-                    is Playlist -> if (item.count > 0) "${item.count} videos" else "Playlist"
-                    else -> ""
-                }
-                if (badge.isNotEmpty()) {
-                    Text(
-                        badge,
-                        Modifier.align(Alignment.BottomEnd).padding(4.dp)
-                            .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.dp),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
+                Text(subtitle(item), color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
             }
         }
-        Column {
-            Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Compact row for side lists: small picture left, title and details right. */
+@Composable
+fun ItemRow(item: Item, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // The picture takes up to 160dp, less in a narrow side panel so the title keeps its room.
+        val picture = Modifier.weight(0.8f, fill = false).widthIn(max = 160.dp)
+        if (item is Channel) {
+            Box(picture, contentAlignment = Alignment.Center) { Avatar(item.thumbnail, 72) }
+        } else {
+            Thumbnail(item, picture)
+        }
+        Column(Modifier.weight(1f)) {
             Text(
-                when (item) {
-                    is Video -> joinDots(
-                        item.uploader,
-                        formatCount(item.views).takeIf { it.isNotEmpty() }?.let { "$it views" },
-                        item.uploaded,
-                    )
-                    is Channel -> formatCount(item.subscribers).takeIf { it.isNotEmpty() }
-                        ?.let { "$it subscribers" } ?: "Channel"
-                    is Playlist -> joinDots("Playlist", item.uploader)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
+            Text(subtitle(item), color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
         }
     }
 }

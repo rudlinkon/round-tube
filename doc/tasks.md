@@ -22,10 +22,19 @@ has been tried on the real head unit yet.
 - [x] Next and previous from on-screen buttons and media keys
 - [x] Landscape layout: player and details left, lists right
 - [x] Automatic retry after a playback error
-- [x] Close the playing video and return to the launch view
+- [x] Close the playing video (X on the mini player)
 - [x] Download a video and list it under Library, Downloads
 - [x] Play a downloaded video with no internet, also after an app restart
 - [x] Delete a download
+- [x] YouTube-style look: dark theme, large video cards, navigation tabs
+      (Home, Subscriptions, Downloads, You), search behind an icon
+- [x] Watch page with details, up next and comments; mini player while browsing
+- [x] Feed of new videos from subscribed channels
+- [x] Friendly "You're offline" screens instead of error text, with a button
+      to the downloads and automatic reload when the connection returns
+
+- [x] Player gestures: double tap a side to skip 10 seconds (more taps skip
+      further), hold for double speed, drag down to minimize
 
 ## Written, not tested
 
@@ -48,7 +57,6 @@ has been tried on the real head unit yet.
 - [ ] Setting to respect audio focus (pause for phone calls)
 - [ ] Remember and resume the position of a video
 - [ ] Add a video to the queue from a list
-- [ ] Feed of new videos from subscribed channels
 - [ ] Release build with a signing key
 - [ ] Subtitles for downloaded videos
 - [ ] Show how much storage the downloads use

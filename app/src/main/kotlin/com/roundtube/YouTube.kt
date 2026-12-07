@@ -1,5 +1,9 @@
 package com.roundtube
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.ListExtractor
 import org.schabi.newpipe.extractor.Page
@@ -38,6 +42,9 @@ data class Video(
     val views: Long = -1,
     val uploaded: String? = null,
     val live: Boolean = false,
+    val uploaderAvatar: String? = null,
+    /** Upload time in seconds since 1970, or 0 when unknown. Used to order the subscription feed. */
+    val uploadedAt: Long = 0,
 ) : Item
 
 data class Channel(
@@ -139,6 +146,18 @@ object YouTube {
         })
     }
 
+    /** The newest videos of [channels], newest first. Channels that fail to load are left out. */
+    fun subscriptionFeed(channels: List<Channel>): Feed {
+        val results = runBlocking {
+            channels.map { channel ->
+                async(Dispatchers.IO) { runCatching { channel(channel.url).feed.items.filterIsInstance<Video>().take(10) } }
+            }.awaitAll()
+        }
+        // With every channel failing, report the cause (usually: no connection).
+        if (results.isNotEmpty() && results.all { it.isFailure }) throw results.first().exceptionOrNull()!!
+        return Feed(results.flatMap { it.getOrDefault(emptyList()) }.sortedByDescending { it.uploadedAt }, null)
+    }
+
     fun playlist(url: String): Feed {
         val info = PlaylistInfo.getInfo(service, url)
         return feed(info.relatedItems, info.nextPage) { PlaylistInfo.getMoreItems(service, url, it) }
@@ -236,6 +255,7 @@ object YouTube {
         is StreamInfoItem -> Video(
             url, name, uploaderName.orEmpty(), uploaderUrl, duration, thumbnails.thumb(),
             viewCount, textualUploadDate, streamType == StreamType.LIVE_STREAM,
+            uploaderAvatars.lastOrNull()?.url, uploadDate?.offsetDateTime()?.toEpochSecond() ?: 0,
         )
         is ChannelInfoItem -> Channel(url, name, thumbnails.thumb(), subscriberCount)
         is PlaylistInfoItem -> Playlist(url, name, thumbnails.thumb(), uploaderName.orEmpty(), streamCount)

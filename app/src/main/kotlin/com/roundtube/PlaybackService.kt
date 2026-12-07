@@ -105,6 +105,9 @@ class PlaybackService : MediaSessionService() {
                 false,
             )
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // One step of the rewind and forward buttons, and of a double tap on the picture.
+            .setSeekBackIncrementMs(SEEK_STEP_MS)
+            .setSeekForwardIncrementMs(SEEK_STEP_MS)
             .build()
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
@@ -117,7 +120,7 @@ class PlaybackService : MediaSessionService() {
                     failures++
                     playAt(Playback.index, player.currentPosition, isRetry = true)
                 } else {
-                    Playback.error = "Playback failed: ${e.errorCodeName}"
+                    Playback.error = if (Net.online) "Playback stopped (${e.errorCodeName})." else "Connection lost."
                 }
             }
         })
@@ -166,7 +169,11 @@ class PlaybackService : MediaSessionService() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Playback.error = e.message ?: e.toString()
+                Playback.error = if (e.isOffline()) {
+                    "You're offline, and this video isn't downloaded."
+                } else {
+                    "This video can't be played. ${e.message.orEmpty()}"
+                }
                 Playback.loading = false
             }
         }
@@ -265,6 +272,7 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val MAX_RETRIES = 2
+        const val SEEK_STEP_MS = 10_000L
     }
 
     private fun mediaItem(resolved: Resolved): MediaItem {
