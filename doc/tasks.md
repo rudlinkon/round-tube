@@ -22,6 +22,7 @@ has been tried on the real head unit yet.
 - [x] Next and previous from on-screen buttons and media keys
 - [x] Landscape layout: player and details left, lists right
 - [x] Automatic retry after a playback error
+- [x] Close the playing video and return to the launch view
 
 ## Written, not tested
 

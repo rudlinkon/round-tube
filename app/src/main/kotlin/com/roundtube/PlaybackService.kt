@@ -62,6 +62,11 @@ object Playback {
         service?.playAt(position)
     }
 
+    /** Stops playback and removes the video, so the app looks as it did on launch. */
+    fun close() {
+        service?.close()
+    }
+
     /** Loads the current video again, for example after a quality change, keeping the position. */
     fun reload() {
         service?.reload()
@@ -167,6 +172,17 @@ class PlaybackService : MediaSessionService() {
     }
 
     fun reload() = playAt(Playback.index, player.currentPosition)
+
+    fun close() {
+        loadJob?.cancel()
+        player.stop()
+        player.clearMediaItems()
+        Playback.queue = emptyList()
+        Playback.index = -1
+        Playback.details = null
+        Playback.loading = false
+        Playback.error = null
+    }
 
     /** Next in the queue, or, with autoplay on, the first related video not played yet. */
     private fun next() {

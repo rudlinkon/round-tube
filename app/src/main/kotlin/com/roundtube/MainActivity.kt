@@ -160,6 +160,11 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
         }
     }
 
+    // A closed video leaves fullscreen too, or the lists would stay hidden next time.
+    LaunchedEffect(hasMedia) {
+        if (!hasMedia) fullscreen = false
+    }
+
     BackHandler(enabled = stack.size > 1 && !fullscreen) { stack.removeAt(stack.lastIndex) }
 
     val player: @Composable (Modifier) -> Unit = { modifier ->

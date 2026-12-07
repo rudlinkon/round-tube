@@ -16,6 +16,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +34,10 @@ fun VideoInfo(modifier: Modifier, openChannel: (Channel) -> Unit) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (Playback.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         Playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (details == null) return@Column
+        if (details == null) {
+            TextButton(onClick = Playback::close) { Text("Close video") }
+            return@Column
+        }
         val video = details.video
 
         Text(video.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -68,6 +72,7 @@ fun VideoInfo(modifier: Modifier, openChannel: (Channel) -> Unit) {
             Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            FilterChip(false, onClick = Playback::close, label = { Text("Close video") })
             FilterChip(
                 Store.isSaved(video.url),
                 onClick = { Store.toggleSaved(video) },
