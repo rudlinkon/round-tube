@@ -1,7 +1,8 @@
 # RoundTube task list
 
 Status of each task. "Tested" means tried on an Android 11 emulator; nothing
-has been tried on the real head unit yet.
+has been tried on the real head unit yet. Landscape was tried at 1280x720,
+853x480 and 1280x480 dp, the sizes head units commonly have.
 
 ## Done and tested
 
@@ -35,6 +36,15 @@ has been tried on the real head unit yet.
 
 - [x] Player gestures: double tap a side to skip 10 seconds (more taps skip
       further), hold for double speed, drag down to minimize
+- [x] Fullscreen hides the status and navigation bars; the back key and a
+      drag down leave it, a drag up on the picture enters it
+- [x] Landscape: search field always in view, the selected tab highlighted,
+      three or four cards across
+- [x] Landscape mini player: a card in the corner with a large picture
+- [x] Landscape watch page: larger picture, channel and actions on one line;
+      on a wide, short screen the picture takes the full height
+- [x] History, saved videos and downloads in columns on a wide screen
+- [x] Turning the screen while watching does not interrupt the video
 
 ## Written, not tested
 

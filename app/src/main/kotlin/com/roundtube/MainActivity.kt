@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -43,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -52,17 +56,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -222,8 +234,10 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
     }
 
     val expanded = hasMedia && watching
-    BackHandler(enabled = !fullscreen && (expanded || searching || stack.isNotEmpty() || tab != Tab.HOME)) {
+    SystemBars(hidden = expanded && fullscreen)
+    BackHandler(enabled = expanded || searching || stack.isNotEmpty() || tab != Tab.HOME) {
         when {
+            expanded && fullscreen -> fullscreen = false
             expanded -> watching = false
             searching -> searching = false
             stack.isNotEmpty() -> stack.removeAt(stack.lastIndex)
@@ -236,14 +250,20 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
         return
     }
 
-    val content: @Composable (Modifier) -> Unit = { modifier ->
+    // [wide] is landscape. With [floatingWidth] the mini player is a card that wide in a corner; without, a bar.
+    val content: @Composable (Modifier, Boolean, Dp?) -> Unit = { modifier, wide, floatingWidth ->
         Column(modifier) {
             TopBar(
+                wide = wide,
                 searching = searching,
                 text = searchText,
                 page = stack.lastOrNull(),
                 onText = { searchText = it },
-                onSearch = { searching = true },
+                onSearch = {
+                    // Start empty unless a search is being changed.
+                    if (stack.lastOrNull()?.query == null) searchText = ""
+                    searching = true
+                },
                 onBack = { if (searching) searching = false else stack.removeAt(stack.lastIndex) },
                 onSubmit = ::submit,
             )
@@ -253,42 +273,61 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
                     style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
                 )
             }
+            // The keyboard leaves no room for a floating player.
+            val cardWidth = floatingWidth?.takeIf { hasMedia && !searching }
             Box(Modifier.weight(1f)) {
                 val page = stack.lastOrNull()
-                when {
-                    searching -> LazyColumn(Modifier.fillMaxSize()) {
-                        items(suggestions) { suggestion ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { submit(suggestion) }.padding(16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                Icon(Icons.Filled.Search, contentDescription = null, tint = Muted)
-                                Text(suggestion, style = MaterialTheme.typography.bodyLarge)
+                // Lists end with room to scroll their last rows clear of the card.
+                CompositionLocalProvider(LocalBottomSpace provides (cardWidth?.let { it * 9 / 16 + 84.dp } ?: 0.dp)) {
+                    when {
+                        searching -> LazyColumn(Modifier.fillMaxSize()) {
+                            items(suggestions) { suggestion ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { submit(suggestion) }.padding(16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    Icon(Icons.Filled.Search, contentDescription = null, tint = Muted)
+                                    Text(suggestion, style = MaterialTheme.typography.bodyLarge)
+                                }
                             }
                         }
+                        page != null -> ListPageContent(page, actions)
+                        tab == Tab.HOME -> HomePage(home, actions)
+                        tab == Tab.SUBSCRIPTIONS -> SubscriptionsPage(subscriptionFeed, actions)
+                        tab == Tab.DOWNLOADS -> DownloadsPage(actions)
+                        else -> LibraryPage(actions)
                     }
-                    page != null -> ListPageContent(page, actions)
-                    tab == Tab.HOME -> HomePage(home, actions)
-                    tab == Tab.SUBSCRIPTIONS -> SubscriptionsPage(subscriptionFeed, actions)
-                    tab == Tab.DOWNLOADS -> DownloadsPage(actions)
-                    else -> LibraryPage(actions)
+                }
+                cardWidth?.let { width ->
+                    MiniPlayer(
+                        controller, Modifier.align(Alignment.BottomEnd).padding(12.dp).width(width),
+                        floating = true, onExpand = { watching = true },
+                    )
                 }
             }
-            if (hasMedia) MiniPlayer(controller, onExpand = { watching = true })
+            if (hasMedia && floatingWidth == null) MiniPlayer(controller, onExpand = { watching = true })
         }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth > maxHeight) {
+            // Height is scarce in landscape: the tabs go to the side, and the mini player floats in a
+            // corner as a card of at most half the page's height, if that still leaves it a fair picture.
+            val floatingWidth = min((maxWidth * 0.28f).coerceIn(220.dp, 340.dp), ((maxHeight - 56.dp) / 2 - 56.dp) * 16 / 9)
+                .takeIf { it >= 220.dp }
             Row {
                 Column(Modifier.width(88.dp).fillMaxHeight().padding(top = 8.dp)) {
-                    Tab.entries.forEach { NavItem(it, tab == it, Modifier.fillMaxWidth().height(72.dp)) { select(it) } }
+                    Tab.entries.forEach {
+                        val item = Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 4.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(12.dp)).background(if (tab == it) Raised else Color.Transparent)
+                        NavItem(it, tab == it, item) { select(it) }
+                    }
                 }
-                content(Modifier.weight(1f).fillMaxHeight())
+                content(Modifier.weight(1f).fillMaxHeight(), true, floatingWidth)
             }
         } else {
             Column {
-                content(Modifier.weight(1f).fillMaxWidth())
+                content(Modifier.weight(1f).fillMaxWidth(), false, null)
                 Row(Modifier.fillMaxWidth().height(56.dp)) {
                     Tab.entries.forEach { NavItem(it, tab == it, Modifier.weight(1f).fillMaxHeight()) { select(it) } }
                 }
@@ -310,8 +349,27 @@ private fun NavItem(tab: Tab, selected: Boolean, modifier: Modifier, onClick: ()
     }
 }
 
+/** Hides the status and navigation bars while [hidden], for a video that fills the screen. */
+@Composable
+private fun SystemBars(hidden: Boolean) {
+    val window = LocalActivity.current?.window ?: return
+    val view = LocalView.current
+    LaunchedEffect(window, hidden) {
+        val bars = WindowCompat.getInsetsController(window, view)
+        if (hidden) {
+            // A swipe from the edge of the screen brings them back for a moment.
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+}
+
 @Composable
 private fun TopBar(
+    /** There is room for a search field that is always in view. */
+    wide: Boolean,
     searching: Boolean,
     text: String,
     /** The page open on top of the tabs, if any. */
@@ -352,23 +410,58 @@ private fun TopBar(
                     keyboardActions = KeyboardActions(onSearch = { onSubmit(text) }),
                 )
             }
-            page != null -> Text(
+            // As on the YouTube site: name on the left, search field in the middle, holding the search if there is one.
+            wide -> {
+                Box(Modifier.weight(1f)) {
+                    when {
+                        page == null -> Logo(Modifier)
+                        page.query == null -> PageTitle(page.title, Modifier)
+                    }
+                }
+                Row(
+                    Modifier.weight(2f).height(40.dp).clip(CircleShape).background(Raised)
+                        .clickable(onClick = onSearch).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
+                    Text(
+                        page?.query ?: "Search",
+                        color = if (page?.query == null) Muted else MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+            }
+            page != null -> PageTitle(
                 page.title,
                 // Tapping the text of a search opens it for editing, as on YouTube.
-                Modifier.weight(1f).clickable(enabled = page.query != null, onClick = onSearch).padding(8.dp),
-                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Modifier.weight(1f).clickable(enabled = page.query != null, onClick = onSearch),
             )
-            else -> Row(
-                Modifier.weight(1f).padding(start = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(28.dp).background(Accent, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-                Text("RoundTube", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
+            else -> Logo(Modifier.weight(1f))
         }
-        if (!searching) IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = "Search") }
+        if (!searching && !wide) IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = "Search") }
     }
+}
+
+@Composable
+private fun Logo(modifier: Modifier) {
+    Row(
+        modifier.padding(start = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(28.dp).background(Accent, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+        Text("RoundTube", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun PageTitle(title: String, modifier: Modifier) {
+    Text(
+        title, modifier.padding(8.dp),
+        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
 }

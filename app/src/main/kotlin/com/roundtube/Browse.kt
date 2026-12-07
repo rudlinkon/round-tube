@@ -15,12 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +80,12 @@ class Actions(
     val goToDownloads: () -> Unit,
 )
 
+/** Room to leave at the end of a list for what floats over its bottom edge: the mini player in landscape. */
+val LocalBottomSpace = compositionLocalOf { 0.dp }
+
+/** Columns for lists of compact rows: one on a phone held upright, more on a wide screen. */
+private val RowColumns = GridCells.Adaptive(360.dp)
+
 /** Large cards in as many columns as fit, loading more at the end. */
 @Composable
 fun FeedGrid(
@@ -89,9 +95,9 @@ fun FeedGrid(
     onItem: (Item) -> Unit = actions.open,
 ) {
     LazyVerticalGrid(
-        GridCells.Adaptive(240.dp),
+        GridCells.Adaptive(230.dp),
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
+        contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 12.dp + LocalBottomSpace.current),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -187,12 +193,14 @@ fun LibraryPage(actions: Actions) {
             Pill("Saved", showSaved) { showSaved = true }
         }
         val items: List<Video> = if (showSaved) Store.saved else Store.history
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(RowColumns, Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
             if (!showSaved && items.isNotEmpty()) {
-                item { TextButton(onClick = Store::clearHistory) { Text("Clear history") } }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box { TextButton(onClick = Store::clearHistory) { Text("Clear history") } }
+                }
             }
             if (items.isEmpty()) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Message(
                         if (showSaved) "No saved videos" else "No history yet",
                         if (showSaved) "Videos you save show up here." else "Videos you watch show up here.",
@@ -210,11 +218,13 @@ fun LibraryPage(actions: Actions) {
 @Composable
 fun DownloadsPage(actions: Actions) {
     val context = LocalContext.current
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyVerticalGrid(RowColumns, Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
         if (Downloads.items.isEmpty()) {
-            item { Message("No downloads yet", "Tap Download under a video to watch it without internet.") }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Message("No downloads yet", "Tap Download under a video to watch it without internet.")
+            }
         }
-        itemsIndexed(Downloads.items) { _, download ->
+        items(Downloads.items) { download ->
             Column {
                 ItemRow(download.video) {
                     // Finished downloads play on as a queue; the rest cannot play yet.
@@ -327,7 +337,8 @@ fun ItemCard(item: Item, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Thumbnail(item, Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (item is Video) Avatar(item.uploaderAvatar, 36)
+            // Lists of one channel's videos come without its picture.
+            if (item is Video && !item.uploaderAvatar.isNullOrEmpty()) Avatar(item.uploaderAvatar, 36)
             Column {
                 Text(
                     item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium,

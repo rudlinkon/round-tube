@@ -98,12 +98,33 @@ possible without a Google account.
 
 - The look follows YouTube's layout without using its name or logo: a dark
   theme, large video cards, pill-shaped filters, and four tabs (Home,
-  Subscriptions, Downloads, You) at the bottom, or down the left side on a
-  wide screen.
-- Playing a video opens the watch page. On a wide screen the player and the
-  details are on the left, up next and comments on the right.
-- Back, or the arrow on the player, shrinks the video to a mini player bar so
-  browsing can continue. The X on that bar closes the video.
+  Subscriptions, Downloads, You).
+- Playing a video opens the watch page: the player, the video's details, up
+  next and comments.
+- Back, the arrow on the player, or a drag down on the picture shrinks the
+  video to a mini player so browsing can continue. The X on it closes the
+  video.
+- Fullscreen hides the status and navigation bars. The fullscreen button, the
+  back key or a drag down on the picture leaves it; a drag up enters it.
+
+### Landscape
+
+A head unit's screen is wide and short, so height is spent with care:
+
+- The tabs are down the left side. The top bar has a search field that is
+  always in view, a larger target than an icon.
+- Feeds show three or four cards across. History, saved videos and downloads
+  are listed in two or three columns.
+- On the watch page the picture and the details are on the left, up next and
+  comments on the right. The channel and the actions share one line. On a
+  screen too short for details under the picture, such as 1920x720, the
+  picture takes the full height and the details go above the lists.
+- The mini player is a card in the bottom right corner, with a picture large
+  enough to keep watching, instead of a bar that takes height from the page.
+  Lists end with room to scroll their last rows clear of it. On a screen too
+  short for the card, such as a phone on its side, it stays a bar.
+- The picture is one view that is only resized between these arrangements, so
+  turning the screen or going fullscreen does not interrupt the video.
 
 ## Without a connection
 

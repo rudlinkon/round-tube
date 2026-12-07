@@ -3,12 +3,14 @@ package com.roundtube
 import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.MotionEvent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -16,7 +18,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -33,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,7 +55,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
@@ -59,13 +69,13 @@ import kotlin.math.abs
 /**
  * Touch gestures on the picture, as in the YouTube app: double tap a side to
  * skip, keep tapping to skip further, hold to play at double speed, drag down
- * to minimize. A single tap still shows or hides the controls.
+ * or up. A single tap still shows or hides the controls.
  */
 private class PlayerGestures(
     private val view: PlayerView,
     private val onSkip: (forward: Boolean, totalSeconds: Int) -> Unit,
     private val onFast: (Boolean) -> Unit,
-    private val onDragDown: () -> Unit,
+    private val onDrag: (down: Boolean) -> Unit,
 ) : GestureDetector.SimpleOnGestureListener() {
     private var lastSkipAt = 0L
     private var lastForward = false
@@ -119,9 +129,9 @@ private class PlayerGestures(
     override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
         if (e1 == null || dragged) return true
         val down = e2.y - e1.y
-        if (down > dragDistance && down > 2 * abs(e2.x - e1.x)) {
+        if (abs(down) > dragDistance && abs(down) > 2 * abs(e2.x - e1.x)) {
             dragged = true
-            onDragDown()
+            onDrag(down > 0)
         }
         return true
     }
@@ -145,15 +155,16 @@ private fun PlayerSurface(
     player: Player?,
     modifier: Modifier,
     controls: Boolean,
+    fullscreen: Boolean = false,
     onFullscreen: (Boolean) -> Unit = {},
     onSkip: (forward: Boolean, totalSeconds: Int) -> Unit = { _, _ -> },
     onFast: (Boolean) -> Unit = {},
-    onDragDown: () -> Unit = {},
+    onDrag: (down: Boolean) -> Unit = {},
 ) {
     // The view is built once; these keep its callbacks pointing at the latest lambdas.
     val skip by rememberUpdatedState(onSkip)
     val fast by rememberUpdatedState(onFast)
-    val dragDown by rememberUpdatedState(onDragDown)
+    val drag by rememberUpdatedState(onDrag)
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -164,7 +175,7 @@ private fun PlayerSurface(
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     setShowSubtitleButton(true)
                     setFullscreenButtonClickListener(onFullscreen)
-                    val gestures = PlayerGestures(this, { f, s -> skip(f, s) }, { fast(it) }, { dragDown() })
+                    val gestures = PlayerGestures(this, { f, s -> skip(f, s) }, { fast(it) }, { drag(it) })
                     val detector = GestureDetector(context, gestures)
                     // Touches on the control buttons and the seek bar never get here; the rest do.
                     setOnTouchListener { _, event ->
@@ -177,7 +188,11 @@ private fun PlayerSurface(
                 }
             }
         },
-        update = { it.player = player },
+        update = {
+            it.player = player
+            // Fullscreen also ends without its button, by the back key or a drag.
+            if (controls) it.setFullscreenButtonState(fullscreen)
+        },
         onRelease = { it.player = null },
     )
 }
@@ -200,13 +215,23 @@ fun WatchPage(
             skipHint = null
         }
     }
-    val playerBox: @Composable (Modifier) -> Unit = { modifier ->
-        Box(modifier.background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val layout = watchLayout(maxWidth, maxHeight, fullscreen)
+        // The picture is one and the same piece of the screen in every arrangement,
+        // only resized, so turning the screen or going fullscreen does not interrupt it.
+        Box(Modifier.size(layout.picture).background(Color.Black)) {
             PlayerSurface(
-                player, Modifier.fillMaxSize(), controls = true, onFullscreen = onFullscreen,
+                player, Modifier.fillMaxSize(), controls = true, fullscreen = fullscreen, onFullscreen = onFullscreen,
                 onSkip = { forward, seconds -> skipHint = forward to seconds },
                 onFast = { fast = it },
-                onDragDown = { if (!fullscreen) onMinimize() },
+                // As in the YouTube app: up for fullscreen, down to leave it or to minimize.
+                onDrag = { down ->
+                    when {
+                        !down -> onFullscreen(true)
+                        fullscreen -> onFullscreen(false)
+                        else -> onMinimize()
+                    }
+                },
             )
             skipHint?.let { (forward, seconds) ->
                 GestureHint(
@@ -221,23 +246,53 @@ fun WatchPage(
                 }
             }
         }
+        if (!fullscreen) WatchDetails(layout, actions)
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth > maxHeight) {
-            Row {
-                Column(Modifier.weight(1.6f).fillMaxHeight()) {
-                    playerBox(if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16 / 9f))
-                    if (!fullscreen) VideoInfo(Modifier.weight(1f).verticalScroll(rememberScrollState()), actions)
-                }
-                if (!fullscreen) SidePanel(Modifier.weight(1f).fillMaxHeight(), header = null, actions)
-            }
+}
+
+/** Where things go on the watch page: the picture at the top left, the rest beside or below it. */
+private class WatchLayout(
+    val picture: DpSize,
+    /** The lists are to the right of the picture, not under it. */
+    val beside: Boolean,
+    /** The video's details are under the picture, not at the top of the lists. */
+    val infoBelow: Boolean,
+)
+
+private fun watchLayout(width: Dp, height: Dp, fullscreen: Boolean): WatchLayout {
+    if (fullscreen) return WatchLayout(DpSize(width, height), beside = false, infoBelow = false)
+    if (width <= height) return WatchLayout(DpSize(width, width * 9 / 16), beside = false, infoBelow = false)
+    val lists = (width * 0.36f).coerceIn(300.dp, 420.dp)
+    val pictureHeight = (width - lists) * 9 / 16
+    // A wide but short screen has no room under the picture: the picture takes the
+    // full height, and the details go to the top of the lists.
+    return if (height - pictureHeight >= 120.dp) {
+        WatchLayout(DpSize(width - lists, pictureHeight), beside = true, infoBelow = true)
+    } else {
+        WatchLayout(DpSize(min(height * 16 / 9, width - 300.dp), height), beside = true, infoBelow = false)
+    }
+}
+
+/** Everything on the watch page but the picture. */
+@Composable
+private fun BoxWithConstraintsScope.WatchDetails(layout: WatchLayout, actions: Actions) {
+    val picture = layout.picture
+    if (layout.infoBelow) {
+        val room = maxHeight - picture.height
+        VideoInfo(
+            Modifier.offset(y = picture.height).size(picture.width, room).verticalScroll(rememberScrollState()),
+            actions, wide = true, dense = room < 180.dp,
+        )
+    }
+    SidePanel(
+        if (layout.beside) {
+            Modifier.offset(x = picture.width).size(maxWidth - picture.width, maxHeight)
         } else {
-            Column {
-                playerBox(if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16 / 9f))
-                if (!fullscreen) SidePanel(Modifier.weight(1f), header = { VideoInfo(Modifier, actions) }, actions)
-            }
-        }
-    }
+            Modifier.offset(y = picture.height).size(maxWidth, maxHeight - picture.height)
+        },
+        header = if (layout.infoBelow) null else { { VideoInfo(Modifier, actions) } },
+        actions,
+    )
 }
 
 @Composable
@@ -303,9 +358,13 @@ private fun CommentRow(comment: Comment) {
     }
 }
 
-/** Title, channel, actions and description of the playing video. */
+/**
+ * Title, channel, actions and description of the playing video. With [wide]
+ * the channel and the actions share a line; [dense] is for very little height,
+ * where a smaller title on one line keeps the actions in view.
+ */
 @Composable
-private fun VideoInfo(modifier: Modifier, actions: Actions) {
+private fun VideoInfo(modifier: Modifier, actions: Actions, wide: Boolean = false, dense: Boolean = false) {
     val details = Playback.details
     Column(modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (Playback.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
@@ -317,8 +376,9 @@ private fun VideoInfo(modifier: Modifier, actions: Actions) {
         val video = details.video
 
         Text(
-            video.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            video.title,
+            style = if (dense) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold, maxLines = if (dense) 1 else 2, overflow = TextOverflow.Ellipsis,
         )
         Text(
             joinDots(
@@ -329,27 +389,18 @@ private fun VideoInfo(modifier: Modifier, actions: Actions) {
             style = MaterialTheme.typography.bodySmall, color = Muted,
         )
 
-        details.channel?.let { channel ->
-            Row(
-                Modifier.fillMaxWidth().clickable { actions.open(channel) },
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Avatar(channel.thumbnail, 40)
-                Column(Modifier.weight(1f)) {
-                    Text(channel.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                    if (channel.subscribers >= 0) {
-                        Text(
-                            "${formatCount(channel.subscribers)} subscribers",
-                            style = MaterialTheme.typography.bodySmall, color = Muted,
-                        )
-                    }
+        val channel = details.channel
+        if (channel != null || wide) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (channel != null) {
+                    ChannelName(channel, if (wide) Modifier.widthIn(max = 220.dp) else Modifier.weight(1f), actions)
+                    SubscribeButton(channel)
                 }
-                SubscribeButton(channel)
+                // The actions scroll sideways when the line is too short for them.
+                if (wide) Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { ActionRow(video, details) }
             }
         }
-
-        ActionRow(video, details)
+        if (!wide) ActionRow(video, details)
 
         var expanded by remember(video.url) { mutableStateOf(false) }
         if (details.description.isNotBlank()) {
@@ -361,6 +412,27 @@ private fun VideoInfo(modifier: Modifier, actions: Actions) {
                 maxLines = if (expanded) Int.MAX_VALUE else 3,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/** Picture, name and subscriber count of a channel; a tap opens it. */
+@Composable
+private fun ChannelName(channel: Channel, modifier: Modifier, actions: Actions) {
+    Row(
+        modifier.clickable { actions.open(channel) },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(channel.thumbnail, 40)
+        Column {
+            Text(channel.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (channel.subscribers >= 0) {
+                Text(
+                    "${formatCount(channel.subscribers)} subscribers",
+                    style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -411,9 +483,13 @@ private fun ActionRow(video: Video, details: Details) {
     }
 }
 
-/** The bar shown while browsing with a video playing: small picture, title, pause and close. */
+/**
+ * The playing video while browsing: picture, title, pause and close. A bar along
+ * the bottom, or with [floating] a card with a larger picture for a corner of the
+ * screen. A tap opens the watch page.
+ */
 @Composable
-fun MiniPlayer(player: Player?, onExpand: () -> Unit) {
+fun MiniPlayer(player: Player?, modifier: Modifier = Modifier, floating: Boolean = false, onExpand: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     DisposableEffect(player) {
         playing = player?.isPlaying == true
@@ -427,24 +503,53 @@ fun MiniPlayer(player: Player?, onExpand: () -> Unit) {
     }
     val video = Playback.details?.video ?: Playback.queue.getOrNull(Playback.index)
 
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onExpand)) {
+    val loading: @Composable () -> Unit = {
         if (Playback.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
-        Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-            PlayerSurface(player, Modifier.fillMaxHeight().aspectRatio(16 / 9f), controls = false)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(
-                    video?.title.orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    Playback.error ?: video?.uploader.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+    }
+    val texts: @Composable (Modifier) -> Unit = { textModifier ->
+        Column(textModifier) {
+            Text(
+                video?.title.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                Playback.error ?: video?.uploader.orEmpty(),
+                style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    val buttons: @Composable () -> Unit = {
+        IconButton(onClick = { if (playing) player?.pause() else player?.play() }) {
+            Icon(if (playing) AppIcons.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) "Pause" else "Play")
+        }
+        IconButton(onClick = Playback::close) { Icon(Icons.Filled.Close, contentDescription = "Close video") }
+    }
+
+    if (floating) {
+        Surface(
+            modifier,
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            shadowElevation = 8.dp,
+        ) {
+            Column(Modifier.clickable(onClick = onExpand)) {
+                PlayerSurface(player, Modifier.fillMaxWidth().aspectRatio(16 / 9f), controls = false)
+                loading()
+                Row(Modifier.height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    texts(Modifier.weight(1f).padding(start = 12.dp))
+                    buttons()
+                }
             }
-            IconButton(onClick = { if (playing) player?.pause() else player?.play() }) {
-                Icon(if (playing) AppIcons.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) "Pause" else "Play")
+        }
+    } else {
+        Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onExpand)) {
+            loading()
+            Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                PlayerSurface(player, Modifier.fillMaxHeight().aspectRatio(16 / 9f), controls = false)
+                texts(Modifier.weight(1f).padding(horizontal = 12.dp))
+                buttons()
             }
-            IconButton(onClick = Playback::close) { Icon(Icons.Filled.Close, contentDescription = "Close video") }
         }
     }
 }
