@@ -111,6 +111,17 @@ class PlaybackService : MediaSessionService() {
      */
     private var failures = 0
 
+    /** Related videos of the last video that loaded: what autoplay chooses from. */
+    private var related = emptyList<Item>()
+
+    /**
+     * True when the video being loaded was reached by itself, at the end of the
+     * one before, or with the next button. Such a video is passed over when it
+     * cannot be played, as in a playlist; [skipped] counts those in a row.
+     */
+    private var advancing = false
+    private var skipped = 0
+
     /** While waiting for the connection: the timer of the next attempt, and the attempt itself. */
     private var waitJob: Job? = null
     private var attempt: (() -> Unit)? = null
@@ -195,7 +206,13 @@ class PlaybackService : MediaSessionService() {
      * unless [startMs] says where. [isRetry] marks another attempt at a video
      * that failed, which then keeps [play]: whether it was playing or paused.
      */
-    fun playAt(position: Int, startMs: Long? = null, isRetry: Boolean = false, play: Boolean = true) {
+    fun playAt(
+        position: Int,
+        startMs: Long? = null,
+        isRetry: Boolean = false,
+        play: Boolean = true,
+        advancing: Boolean = false,
+    ) {
         val video = Playback.queue.getOrNull(position) ?: return
         // An attempt made while waiting for the connection leaves the notice up until it succeeds.
         val wasWaiting = isRetry && Playback.waiting
@@ -204,6 +221,8 @@ class PlaybackService : MediaSessionService() {
         if (!isRetry) {
             failures = 0
             waitMs = FIRST_WAIT_MS
+            this.advancing = advancing
+            if (!advancing) skipped = 0
         }
         if (player.currentMediaItem?.mediaId != video.url) {
             // Another video. The old one stays in the player until the new one is ready: an empty
@@ -244,6 +263,10 @@ class PlaybackService : MediaSessionService() {
                 } else {
                     Playback.waiting = false
                     Playback.error = "This video can't be played. ${e.message.orEmpty()}"
+                    if (this@PlaybackService.advancing && skipped < MAX_SKIPS) {
+                        skipped++
+                        next()
+                    }
                 }
             }
         }
@@ -257,6 +280,8 @@ class PlaybackService : MediaSessionService() {
         player.setMediaItem(mediaItem(resolved), at)
         player.prepare()
         player.playWhenReady = play
+        related = resolved.details.related
+        skipped = 0
         Playback.loading = false
         Playback.error = null
         Playback.waiting = false
@@ -284,7 +309,10 @@ class PlaybackService : MediaSessionService() {
         } catch (e: Exception) {
             return
         }
-        if (Playback.index == position) Playback.details = online.details.copy(heights = emptyList())
+        if (Playback.index == position) {
+            Playback.details = online.details.copy(heights = emptyList())
+            related = online.details.related
+        }
     }
 
     /** What can be shown of [video] before, or without, looking it up. */
@@ -338,13 +366,12 @@ class PlaybackService : MediaSessionService() {
 
     /** Next in the queue, or, with autoplay on, the first related video not played yet. */
     private fun next() {
-        if (Playback.index < Playback.queue.lastIndex) return playAt(Playback.index + 1)
+        if (Playback.index < Playback.queue.lastIndex) return playAt(Playback.index + 1, advancing = true)
         if (!Store.autoplay) return
         val seen = Playback.queue.mapTo(HashSet()) { it.url }
-        val related = Playback.details?.related
-            ?.firstOrNull { it is Video && it.url !in seen } as? Video ?: return
-        Playback.queue = Playback.queue + related
-        playAt(Playback.queue.lastIndex)
+        val video = related.firstOrNull { it is Video && it.url !in seen } as? Video ?: return
+        Playback.queue = Playback.queue + video
+        playAt(Playback.queue.lastIndex, advancing = true)
     }
 
     private fun previous() {
@@ -449,6 +476,7 @@ class PlaybackService : MediaSessionService() {
         } as Player.Listener
 
         const val MAX_RETRIES = 2
+        const val MAX_SKIPS = 3
         const val SEEK_STEP_MS = 10_000L
 
         /** Pauses between attempts while the connection is missing: short at first, then longer. */
