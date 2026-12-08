@@ -76,6 +76,20 @@ at 1280x720, 853x480 and 1280x480 dp, the sizes head units commonly have.
 - [x] Settings under You: autoplay, pause for phone calls
 - [x] Pause while a phone call has the sound, and play on afterwards
 
+- [x] Search history: the last searches under the search field, to pick,
+      remove or clear
+- [x] Search by voice. Tried with a stand-in speech app, since the emulator
+      hears nothing; Google's speech app opens and listens, and a playing
+      video pauses meanwhile
+- [x] Import of subscriptions from a Google Takeout file (zip or
+      `subscriptions.csv`), tried with 109 channels
+- [x] Pictures and present names for imported channels
+- [x] Subscription feed from YouTube's feeds for feed readers: under 2
+      seconds for 109 channels
+- [x] Release build with R8 (about 4 MB), installing over a debug build and
+      the other way round without losing data
+- [x] Version name at the end of You, Settings
+
 ## Tried on the head unit
 
 - [x] Installed in the car; the app works as it does on the emulator
@@ -92,7 +106,9 @@ at 1280x720, 853x480 and 1280x480 dp, the sizes head units commonly have.
 - [ ] Check 720p playback smoothness on the head unit's decoder
 - [ ] Check "pause for phone calls" with a real Bluetooth call and the head
       unit's voice assistant
-- [ ] Release build with a signing key
+- [ ] Check search by voice on the head unit: whether it has a speech app
+- [ ] Check the import of subscriptions on the head unit: whether it has an
+      app to choose a file with
 
 ## Known problems
 

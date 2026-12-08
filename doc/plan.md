@@ -47,6 +47,7 @@ possible without a Google account.
 | Images | Coil |
 | Storage | `SharedPreferences` holding JSON |
 | Build | Gradle 9.4.1, Android Gradle Plugin 9.2.1, JDK 17 or newer |
+| Release build | R8, built by a GitHub Actions workflow |
 | Android versions | minSdk 24 (Android 7), targetSdk 34, compileSdk 37 |
 
 ## Structure
@@ -55,11 +56,12 @@ possible without a Google account.
 | --- | --- |
 | `App.kt` | Starts the extractor and the local store |
 | `OkHttpDownloader.kt` | HTTP transport for the extractor |
-| `YouTube.kt` | All calls to YouTube: feeds, search, channel, playlist, comments, stream lookup |
-| `Store.kt` | History, saved videos, subscriptions, settings and how far each video was watched, on the device |
+| `YouTube.kt` | All calls to YouTube: feeds, search, channel, playlist, comments, stream lookup, subscription feed |
+| `Store.kt` | History, saved videos, subscriptions, earlier searches, settings and how far each video was watched, on the device |
+| `Takeout.kt` | Import of the subscriptions that Google Takeout exports, and the pictures of the imported channels |
 | `PlaybackService.kt` | The player, the queue, autoplay, retry after errors, waiting for the connection |
 | `Downloads.kt` | Offline downloads: the list, the file transfer, the download service |
-| `MainActivity.kt` | Activity, navigation tabs, top bar, search |
+| `MainActivity.kt` | Activity, navigation tabs, top bar, search with its history and voice input |
 | `Browse.kt` | Home, subscriptions, downloads, library, result lists, video cards |
 | `Watch.kt` | Watch page (player, details, up next, comments) and the mini player |
 | `Paging.kt` | Page-by-page loading and the offline and error messages |
@@ -114,6 +116,39 @@ possible without a Google account.
 - The quality is the one set in the app at the time of the download.
 - A downloaded video always plays from its files. With a connection the
   description and related videos are fetched as well.
+
+## Search
+
+- YouTube's suggestions are shown while typing.
+- The last 30 searches are kept on the device. With an empty search field all
+  of them are listed. While typing, up to three that fit are shown above the
+  suggestions. Each one can be removed, and the list can be cleared.
+- The microphone button starts a search by voice. The device's own speech app
+  listens (`RecognizerIntent`), so RoundTube needs no microphone permission.
+  The button is not shown on a device without such an app. A playing video
+  pauses while the speech app listens, like for a phone call.
+- A YouTube link pasted into the search field opens the video, channel or
+  playlist.
+
+## Subscriptions
+
+- Subscriptions are kept on the device, since there is no account.
+- The subscriptions of a YouTube account can be imported under You, Settings.
+  Google Takeout (takeout.google.com) exports them: select only "YouTube and
+  YouTube Music", and in it only the subscriptions. The app takes the zip
+  file Takeout delivers, or the `subscriptions.csv` inside it. Channels
+  already subscribed to are left as they are.
+- The export names the channels and no more. Their pictures, and their names
+  as they are now, are fetched afterwards, four channels at a time.
+- The feed of new videos comes from the feeds YouTube publishes for feed
+  readers (`youtube.com/feeds/videos.xml`), one small request for each
+  channel, twelve at a time. The feed of a channel's videos without Shorts
+  and live streams is used; a channel that has no such videos gives the feed
+  of all its uploads. Reading each channel's page instead took 13 seconds and
+  6 MB for 109 channels; the feeds take under 2 seconds and under 1 MB.
+- These feeds give the time of each upload to the second, so the order is
+  exact. They do not say how long a video is, so the cards of this feed show
+  no duration.
 
 ## Screens
 
@@ -174,6 +209,11 @@ A head unit's screen is wide and short, so height is spent with care:
   switched off (You, Settings) it keeps playing during calls as well.
 - Whether the head unit mutes media sound while the camera is shown is a
   firmware setting ("reverse mute") and outside this app's control.
+- The subscription feed shows no video durations, and no watched bar on a
+  video before it was opened once.
+- Search by voice needs a speech app on the device, and the import of
+  subscriptions needs an app to choose a file with. Android brings both; a
+  head unit's firmware may have left them out.
 
 ## Risks
 
@@ -185,10 +225,35 @@ A head unit's screen is wide and short, so height is spent with care:
 - Head units from Chinese platforms may stop background apps to save memory.
   A battery-optimisation exemption may be needed on the real device.
 
+## Release build
+
+- `./gradlew assembleRelease` builds `app/build/outputs/apk/release/app-release.apk`.
+  R8 leaves out the code that is not used: the APK is about 4 MB, where the
+  debug APK is about 27 MB. `app/proguard-rules.pro` holds the rules for it.
+- The release build is signed with the debug key of the development computer
+  (`~/.android/debug.keystore`), because the first install in the car was a
+  debug build. So release and debug builds install over each other and
+  nothing on the device is lost. A build signed with another key needs an
+  uninstall first, which deletes the history, the subscriptions and the
+  downloads. Keep a copy of that file.
+- `versionCode` is 1 for every build, because Android refuses to install a
+  lower one over a higher one. The version name tells builds apart. It is
+  shown at the end of You, Settings; a build made by hand is called "dev".
+- The workflow `.github/workflows/release.yml` builds on GitHub: Actions,
+  "Release build", "Run workflow". With the version field empty, the APK is
+  an artifact of the run, named after the commit. With a version such as
+  0.2, the workflow also publishes the release `v0.2` with the APK attached.
+- The workflow needs the key as the repository secret
+  `SIGNING_KEYSTORE_BASE64`:
+  `base64 -i ~/.android/debug.keystore | gh secret set SIGNING_KEYSTORE_BASE64`.
+  It stops if the APK is signed with another key.
+
 ## Install
 
-1. Build: `./gradlew assembleDebug` with `JAVA_HOME` pointing at JDK 17 or newer.
-2. Copy `app/build/outputs/apk/debug/app-debug.apk` to a USB stick.
+1. Get the APK. Either download it from the release on GitHub, or build it:
+   `./gradlew assembleDebug` with `JAVA_HOME` pointing at JDK 17 or newer
+   gives `app/build/outputs/apk/debug/app-debug.apk`.
+2. Copy the APK to a USB stick.
 3. Open it with the head unit's file manager and allow installing from
    unknown sources.
 4. To open YouTube links from other apps in RoundTube while the YouTube app
