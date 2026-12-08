@@ -2,6 +2,8 @@ package com.roundtube
 
 import android.text.format.Formatter
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +25,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,10 +43,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +61,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Search results, a channel or a playlist: a page opened on top of the main tabs. */
 class ListPage(
@@ -172,13 +181,18 @@ fun ListPageContent(page: ListPage, actions: Actions) {
 @Composable
 fun SubscriptionsPage(feed: PagedState<Item>, actions: Actions) {
     if (Store.subscriptions.isEmpty()) {
-        return Message("No subscriptions yet", "Subscribe to a channel and its newest videos show up here.")
+        return Message(
+            "No subscriptions yet", "Subscribe to a channel and its newest videos show up here.",
+            "Import from YouTube", rememberSubscriptionImport(),
+        )
     }
+    // Imported channels come without their pictures.
+    LaunchedEffect(Net.online) { Takeout.fetchPictures() }
     FeedGrid(
         feed, actions,
         header = {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Store.subscriptions.forEach { channel ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                rowItems(Store.subscriptions, key = { it.url }) { channel ->
                     Column(
                         Modifier.width(76.dp).clickable { actions.open(channel) },
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -239,13 +253,30 @@ private fun Settings() {
                 "Switch this off if videos pause when they should not.",
             Store.pauseForCalls, Store::changePauseForCalls,
         )
+        Setting(
+            "Import subscriptions from YouTube",
+            "On takeout.google.com, export \"YouTube and YouTube Music\" with only the subscriptions selected. " +
+                "Then choose the zip file it gives you, or the subscriptions.csv inside it.",
+            rememberSubscriptionImport(),
+        )
+    }
+}
+
+/** A setting that is on or off. */
+@Composable
+private fun Setting(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Setting(title, detail, onClick = { onChange(!on) }) {
+        Switch(
+            checked = on, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Accent),
+        )
     }
 }
 
 @Composable
-private fun Setting(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun Setting(title: String, detail: String, onClick: () -> Unit, control: (@Composable () -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -253,10 +284,36 @@ private fun Setting(title: String, detail: String, on: Boolean, onChange: (Boole
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = Muted)
         }
-        Switch(
-            checked = on, onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Accent),
-        )
+        control?.invoke()
+    }
+}
+
+/**
+ * Returns what starts an import of subscriptions: the user chooses the file that
+ * Google Takeout exported, and the channels in it are subscribed to.
+ */
+@Composable
+private fun rememberSubscriptionImport(): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val chooser = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { file ->
+        if (file == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val channels = withContext(Dispatchers.IO) { runCatching { Takeout.subscriptions(context, file) }.getOrDefault(emptyList()) }
+            val added = Store.addSubscriptions(channels)
+            Takeout.fetchPictures()
+            val result = when {
+                channels.isEmpty() -> "No channels found in this file"
+                added == 0 -> "You are subscribed to all ${channels.size} channels already"
+                else -> "Subscribed to $added channels"
+            }
+            Toast.makeText(context, result, Toast.LENGTH_LONG).show()
+        }
+    }
+    return {
+        // The export has no fixed file type, so every file can be chosen.
+        runCatching { chooser.launch("*/*") }
+            .onFailure { Toast.makeText(context, "This device has no app to choose a file with", Toast.LENGTH_LONG).show() }
     }
 }
 

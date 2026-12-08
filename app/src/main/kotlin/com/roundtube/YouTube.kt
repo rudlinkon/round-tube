@@ -133,9 +133,14 @@ object YouTube {
 
     fun linkType(url: String): LinkType = service.getLinkTypeByUrl(url)
 
+    /** The channel at [url] as YouTube has it now: its name, picture and number of subscribers. */
+    fun channelInfo(url: String): Channel = ChannelInfo.getInfo(service, url).toChannel()
+
+    private fun ChannelInfo.toChannel() = Channel(url, name, avatars.thumb(), subscriberCount)
+
     fun channel(url: String): ChannelPage {
         val info = ChannelInfo.getInfo(service, url)
-        val channel = Channel(info.url, info.name, info.avatars.thumb(), info.subscriberCount)
+        val channel = info.toChannel()
         val tab = info.tabs.firstOrNull { ChannelTabs.VIDEOS in it.contentFilters } ?: info.tabs.firstOrNull()
             ?: return ChannelPage(channel, Feed(emptyList(), null))
         val first = ChannelTabInfo.getInfo(service, tab)

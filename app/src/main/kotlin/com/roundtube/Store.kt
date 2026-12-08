@@ -143,6 +143,23 @@ object Store {
 
     private fun writeSearches() = prefs.edit().putString("searches", JSONArray(searches.toList()).toString()).apply()
 
+    /** Subscribes to those of [channels] that are not subscribed to yet, and returns how many they were. */
+    fun addSubscriptions(channels: List<Channel>): Int {
+        val added = channels.filter { !isSubscribed(it.url) }
+        if (added.isEmpty()) return 0
+        subscriptions.addAll(added)
+        write("subscriptions", subscriptions, ::json)
+        return added.size
+    }
+
+    /** Takes over the name and the picture that YouTube has for the subscribed channel at [url]. */
+    fun updateSubscription(url: String, current: Channel) {
+        val at = subscriptions.indexOfFirst { it.url == url }
+        if (at < 0) return
+        subscriptions[at] = subscriptions[at].copy(title = current.title, thumbnail = current.thumbnail)
+        write("subscriptions", subscriptions, ::json)
+    }
+
     private fun <T> read(key: String, parse: (JSONObject) -> T): List<T> = runCatching {
         val array = JSONArray(prefs.getString(key, "[]"))
         List(array.length()) { parse(array.getJSONObject(it)) }
