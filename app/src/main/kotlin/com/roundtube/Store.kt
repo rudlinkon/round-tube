@@ -33,6 +33,10 @@ object Store {
     var autoplay by mutableStateOf(true)
         private set
 
+    /** Pause while a phone call or the voice assistant has the sound. */
+    var pauseForCalls by mutableStateOf(true)
+        private set
+
     /** Where each unfinished video stopped, in milliseconds, by video URL; the latest last. */
     private var positions by mutableStateOf<Map<String, Long>>(emptyMap())
 
@@ -43,6 +47,7 @@ object Store {
         subscriptions += read("subscriptions", ::channel)
         maxHeight = prefs.getInt("maxHeight", 720)
         autoplay = prefs.getBoolean("autoplay", true)
+        pauseForCalls = prefs.getBoolean("pauseForCalls", true)
         positions = runCatching {
             val saved = JSONObject(prefs.getString("positions", null) ?: "{}")
             LinkedHashMap<String, Long>().apply { saved.keys().forEach { put(it, saved.getLong(it)) } }
@@ -57,6 +62,11 @@ object Store {
     fun changeAutoplay(on: Boolean) {
         autoplay = on
         prefs.edit().putBoolean("autoplay", on).apply()
+    }
+
+    fun changePauseForCalls(on: Boolean) {
+        pauseForCalls = on
+        prefs.edit().putBoolean("pauseForCalls", on).apply()
     }
 
     /** Where to start [url]: the point it was last left at, or 0. */

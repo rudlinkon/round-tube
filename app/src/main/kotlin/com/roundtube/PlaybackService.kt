@@ -2,12 +2,16 @@ package com.roundtube
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -16,6 +20,8 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.audio.AudioFocusRequestCompat
+import androidx.media3.common.audio.AudioManagerCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -146,19 +152,44 @@ class PlaybackService : MediaSessionService() {
     private var attempt: (() -> Unit)? = null
     private var waitMs = FIRST_WAIT_MS
 
+    private val audioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+        .build()
+    private lateinit var audioManager: AudioManager
+
+    /** Set while this app is in the system's queue for the sound. */
+    private var focusRequest: AudioFocusRequestCompat? = null
+    private var pausedForCall = false
+
+    /**
+     * Audio focus is handled here and not by the player, to react to one case
+     * only: a short loss, which is a phone call or a voice assistant. Another
+     * app taking the sound for good is ignored on purpose, since this app is
+     * meant to keep playing whatever else is opened.
+     */
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (player.playWhenReady) {
+                pausedForCall = true
+                player.pause()
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> if (pausedForCall) {
+                pausedForCall = false
+                player.play()
+            }
+            // Out of the queue now: nothing more is reported until the next request.
+            AudioManager.AUDIOFOCUS_LOSS -> focusRequest = null
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        audioManager = getSystemService(AudioManager::class.java)
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(SeparateAudioFactory(DefaultMediaSourceFactory(this)))
-            // handleAudioFocus = false: do not pause when another app (such as
-            // the camera app) asks for audio focus.
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .build(),
-                false,
-            )
+            // handleAudioFocus = false: see focusListener.
+            .setAudioAttributes(audioAttributes, false)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             // One step of the rewind and forward buttons, and of a double tap on the picture.
             .setSeekBackIncrementMs(SEEK_STEP_MS)
@@ -177,7 +208,12 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) rememberPosition()
+                if (isPlaying) {
+                    pausedForCall = false
+                    requestFocus()
+                } else {
+                    rememberPosition()
+                }
             }
 
             override fun onPlayerError(e: PlaybackException) {
@@ -202,6 +238,7 @@ class PlaybackService : MediaSessionService() {
         // foreground the system may stop this service, and that would end the wait for a connection.
         setForegroundServiceTimeoutMs(IDLE_FOREGROUND_MS)
         scope.launch { Net.connected.collect { if (Playback.waiting) attempt?.invoke() } }
+        scope.launch { snapshotFlow { Store.pauseForCalls }.collect { updateFocus() } }
         scope.launch {
             while (true) {
                 delay(POSITION_SAVE_MS)
@@ -227,6 +264,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         Playback.service = null
         rememberPosition()
+        abandonFocus()
         scope.cancel()
         session?.release()
         session = null
@@ -313,7 +351,8 @@ class PlaybackService : MediaSessionService() {
         val at = if (video.live) C.TIME_UNSET else startMs ?: Store.position(video.url)
         player.setMediaItem(mediaItem(resolved), at)
         player.prepare()
-        player.playWhenReady = play
+        // A phone call that is still going on keeps it paused; the end of the call starts it.
+        player.playWhenReady = play && !pausedForCall
         related = resolved.details.related
         skipped = 0
         Playback.loading = false
@@ -388,6 +427,29 @@ class PlaybackService : MediaSessionService() {
         Store.savePosition(url, player.currentPosition, duration)
     }
 
+    /** Joins the system's queue for the sound, which is what gets a phone call reported here. */
+    private fun requestFocus() {
+        if (!Store.pauseForCalls || focusRequest != null) return
+        val request = AudioFocusRequestCompat.Builder(AudioManagerCompat.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(audioAttributes)
+            .setOnAudioFocusChangeListener(focusListener, Handler(Looper.getMainLooper()))
+            .build()
+        if (AudioManagerCompat.requestAudioFocus(audioManager, request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            focusRequest = request
+        }
+    }
+
+    private fun abandonFocus() {
+        focusRequest?.let { AudioManagerCompat.abandonAudioFocusRequest(audioManager, it) }
+        focusRequest = null
+        pausedForCall = false
+    }
+
+    /** Follows the "pause for phone calls" setting. */
+    private fun updateFocus() {
+        if (!Store.pauseForCalls) abandonFocus() else if (player.isPlaying) requestFocus()
+    }
+
     /** Loads the current video again, from where it is now. */
     fun reload() = playAt(Playback.index, player.currentPosition.takeIf { !Playback.pending && player.currentMediaItem != null })
 
@@ -396,6 +458,7 @@ class PlaybackService : MediaSessionService() {
         loadJob?.cancel()
         waitJob?.cancel()
         waitJob = null
+        abandonFocus()
         player.stop()
         player.clearMediaItems()
         Playback.queue = emptyList()

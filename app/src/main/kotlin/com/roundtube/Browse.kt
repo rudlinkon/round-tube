@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
@@ -32,6 +33,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -191,14 +194,17 @@ fun SubscriptionsPage(feed: PagedState<Item>, actions: Actions) {
     )
 }
 
+private enum class LibrarySection(val label: String) { HISTORY("History"), SAVED("Saved"), SETTINGS("Settings") }
+
 @Composable
 fun LibraryPage(actions: Actions) {
-    var showSaved by remember { mutableStateOf(false) }
+    var section by remember { mutableStateOf(LibrarySection.HISTORY) }
     Column {
         PillRow {
-            Pill("History", !showSaved) { showSaved = false }
-            Pill("Saved", showSaved) { showSaved = true }
+            LibrarySection.entries.forEach { Pill(it.label, section == it) { section = it } }
         }
+        if (section == LibrarySection.SETTINGS) return@Column Settings()
+        val showSaved = section == LibrarySection.SAVED
         val items: List<Video> = if (showSaved) Store.saved else Store.history
         LazyVerticalGrid(RowColumns, Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
             if (!showSaved && items.isNotEmpty()) {
@@ -219,6 +225,37 @@ fun LibraryPage(actions: Actions) {
                 ItemRow(video) { if (showSaved) actions.play(Store.saved.toList(), i) else actions.open(video) }
             }
         }
+    }
+}
+
+@Composable
+private fun Settings() {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalBottomSpace.current)) {
+        Setting("Autoplay", "When a video ends, play the next one.", Store.autoplay, Store::changeAutoplay)
+        Setting(
+            "Pause for phone calls",
+            "Pause while a call or the voice assistant has the sound, and play on afterwards. " +
+                "Switch this off if videos pause when they should not.",
+            Store.pauseForCalls, Store::changePauseForCalls,
+        )
+    }
+}
+
+@Composable
+private fun Setting(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = Muted)
+        }
+        Switch(
+            checked = on, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Accent),
+        )
     }
 }
 
