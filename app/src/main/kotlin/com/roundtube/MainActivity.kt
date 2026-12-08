@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -196,6 +198,7 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
         searching = false
         if (!query.startsWith("http")) {
             searchText = query
+            Store.addSearch(query)
             stack.add(searchPage(query))
             return
         }
@@ -281,17 +284,7 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
                 // Lists end with room to scroll their last rows clear of the card.
                 CompositionLocalProvider(LocalBottomSpace provides (cardWidth?.let { it * 9 / 16 + 84.dp } ?: 0.dp)) {
                     when {
-                        searching -> LazyColumn(Modifier.fillMaxSize()) {
-                            items(suggestions) { suggestion ->
-                                Row(
-                                    Modifier.fillMaxWidth().clickable { submit(suggestion) }.padding(16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    Icon(Icons.Filled.Search, contentDescription = null, tint = Muted)
-                                    Text(suggestion, style = MaterialTheme.typography.bodyLarge)
-                                }
-                            }
-                        }
+                        searching -> SearchList(searchText, suggestions, ::submit)
                         page != null -> ListPageContent(page, actions)
                         tab == Tab.HOME -> HomePage(home, actions)
                         tab == Tab.SUBSCRIPTIONS -> SubscriptionsPage(subscriptionFeed, actions)
@@ -334,6 +327,44 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
                 }
             }
         }
+    }
+}
+
+/** Under the search field: the earlier searches that fit what is typed, then YouTube's suggestions. */
+@Composable
+private fun SearchList(text: String, suggestions: List<String>, onPick: (String) -> Unit) {
+    val typed = text.trim()
+    // All of them before anything is typed; after that the few that fit, to leave the suggestions their room.
+    val earlier = Store.searches.filter { it.contains(typed, ignoreCase = true) }.let { if (typed.isEmpty()) it else it.take(3) }
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(earlier, key = { it }) { search ->
+            SearchRow(AppIcons.History, search, onClick = { onPick(search) }) {
+                IconButton(onClick = { Store.removeSearch(search) }) {
+                    Icon(Icons.Filled.Close, contentDescription = "Remove", tint = Muted)
+                }
+            }
+        }
+        items(suggestions.filter { suggestion -> earlier.none { it.equals(suggestion, ignoreCase = true) } }) { suggestion ->
+            SearchRow(Icons.Filled.Search, suggestion, onClick = { onPick(suggestion) })
+        }
+        if (typed.isEmpty() && earlier.isNotEmpty()) {
+            item { TextButton(onClick = Store::clearSearches, Modifier.padding(horizontal = 4.dp)) { Text("Clear search history") } }
+        }
+    }
+}
+
+@Composable
+private fun SearchRow(icon: ImageVector, text: String, onClick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+    Row(
+        // A button at the end brings its own space.
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp)
+            .padding(start = 16.dp, end = if (trailing == null) 16.dp else 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = Muted)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        trailing?.invoke()
     }
 }
 

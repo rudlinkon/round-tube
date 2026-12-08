@@ -12,12 +12,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Everything kept on the device: watch history, saved videos, subscriptions
- * and settings. There is no Google account, so none of it syncs with YouTube.
+ * Everything kept on the device: watch history, saved videos, subscriptions,
+ * earlier searches and settings. There is no Google account, so none of it syncs with YouTube.
  */
 object Store {
     private const val HISTORY_LIMIT = 200
     private const val POSITION_LIMIT = 300
+    private const val SEARCH_LIMIT = 30
 
     /** A video stopped this close to its start or its end starts from the beginning next time. */
     private const val START_MARGIN_MS = 5_000L
@@ -27,6 +28,9 @@ object Store {
     val history = mutableStateListOf<Video>()
     val saved = mutableStateListOf<Video>()
     val subscriptions = mutableStateListOf<Channel>()
+
+    /** What was searched for, the latest first. */
+    val searches = mutableStateListOf<String>()
 
     var maxHeight by mutableIntStateOf(720)
         private set
@@ -45,6 +49,10 @@ object Store {
         history += read("history", ::video)
         saved += read("saved", ::video)
         subscriptions += read("subscriptions", ::channel)
+        searches += runCatching {
+            val array = JSONArray(prefs.getString("searches", "[]"))
+            List(array.length()) { array.getString(it) }
+        }.getOrDefault(emptyList())
         maxHeight = prefs.getInt("maxHeight", 720)
         autoplay = prefs.getBoolean("autoplay", true)
         pauseForCalls = prefs.getBoolean("pauseForCalls", true)
@@ -115,6 +123,25 @@ object Store {
         if (!subscriptions.removeAll { it.url == channel.url }) subscriptions.add(0, channel)
         write("subscriptions", subscriptions, ::json)
     }
+
+    fun addSearch(query: String) {
+        searches.removeAll { it.equals(query, ignoreCase = true) }
+        searches.add(0, query)
+        while (searches.size > SEARCH_LIMIT) searches.removeAt(searches.lastIndex)
+        writeSearches()
+    }
+
+    fun removeSearch(query: String) {
+        searches.remove(query)
+        writeSearches()
+    }
+
+    fun clearSearches() {
+        searches.clear()
+        writeSearches()
+    }
+
+    private fun writeSearches() = prefs.edit().putString("searches", JSONArray(searches.toList()).toString()).apply()
 
     private fun <T> read(key: String, parse: (JSONObject) -> T): List<T> = runCatching {
         val array = JSONArray(prefs.getString(key, "[]"))
