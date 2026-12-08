@@ -265,6 +265,13 @@ private fun Settings() {
                 "Then choose the zip file it gives you, or the subscriptions.csv inside it.",
             rememberSubscriptionImport(),
         )
+        // Which build this is: the version of a release, or "dev" for one made by hand.
+        val context = LocalContext.current
+        val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() }
+        Text(
+            "RoundTube ${version.orEmpty()}", Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.bodySmall, color = Muted,
+        )
     }
 }
 

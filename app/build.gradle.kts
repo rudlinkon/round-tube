@@ -11,8 +11,23 @@ android {
         applicationId = "com.roundtube"
         minSdk = 24
         targetSdk = 34
+        // The same for every build, so that any build installs over any other: Android refuses a lower one.
         versionCode = 1
-        versionName = "0.1"
+        // The release workflow names what it builds. A build made by hand is a development build.
+        versionName = providers.gradleProperty("versionName").getOrElse("dev")
+    }
+
+    buildTypes {
+        release {
+            // Unused code and resources are left out and the rest is optimised.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signed with the debug key, as the build in the car is. So a release build installs over
+            // a debug build and the other way round. An uninstall would delete the history, the
+            // subscriptions and the downloads. The workflow has the key as a secret.
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
