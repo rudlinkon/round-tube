@@ -1,11 +1,15 @@
 package com.roundtube
 
+import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.ListExtractor
+import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.StreamingService.LinkType
@@ -24,6 +28,9 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
+import org.xmlpull.v1.XmlPullParser
+import java.io.StringReader
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 
 sealed interface Item {
@@ -106,6 +113,13 @@ class Resolved(val details: Details, val streams: Streams)
 object YouTube {
     private val service get() = ServiceList.YouTube
     private val DATE = DateTimeFormatter.ofPattern("d MMM yyyy")
+    private val CHANNEL_ID = Regex("UC[0-9A-Za-z_-]{22}")
+
+    /** How many videos of each channel go into the subscription feed. */
+    private const val FEED_VIDEOS = 10
+
+    /** How many channels the subscription feed asks for at the same time. */
+    private const val FEED_REQUESTS = 12
 
     /** Feeds YouTube offers without an account, as id to display name. */
     fun kiosks(): List<Pair<String, String>> {
@@ -153,14 +167,80 @@ object YouTube {
 
     /** The newest videos of [channels], newest first. Channels that fail to load are left out. */
     fun subscriptionFeed(channels: List<Channel>): Feed {
-        val results = runBlocking {
-            channels.map { channel ->
-                async(Dispatchers.IO) { runCatching { channel(channel.url).feed.items.filterIsInstance<Video>().take(10) } }
-            }.awaitAll()
+        val results = runBlocking(Dispatchers.IO) {
+            val limit = Semaphore(FEED_REQUESTS)
+            channels.map { channel -> async { limit.withPermit { runCatching { newest(channel) } } } }.awaitAll()
         }
         // With every channel failing, report the cause (usually: no connection).
         if (results.isNotEmpty() && results.all { it.isFailure }) throw results.first().exceptionOrNull()!!
         return Feed(results.flatMap { it.getOrDefault(emptyList()) }.sortedByDescending { it.uploadedAt }, null)
+    }
+
+    /**
+     * The newest videos of [channel], from the feed YouTube publishes for feed readers. That is one
+     * small request for a channel, where the channel's page takes two large ones, so the subscription
+     * feed stays quick and light with hundreds of channels. The feed does not say how long a video is.
+     */
+    private fun newest(channel: Channel): List<Video> {
+        val id = CHANNEL_ID.find(channel.url)?.value
+            ?: return channel(channel.url).feed.items.filterIsInstance<Video>().take(FEED_VIDEOS)
+        // The list "UULF…" is the channel's videos without its Shorts and live streams. A channel
+        // with nothing but those has no such list; then the feed of all its uploads is taken.
+        val feed = rss("playlist_id=UULF${id.drop(2)}") ?: rss("channel_id=$id") ?: return emptyList()
+        return feedVideos(feed, channel).take(FEED_VIDEOS)
+    }
+
+    /** The feed YouTube has for [query], or null if it has none. */
+    private fun rss(query: String): String? {
+        val response = NewPipe.getDownloader().get("https://www.youtube.com/feeds/videos.xml?$query")
+        return when (response.responseCode()) {
+            200 -> response.responseBody()
+            404 -> null
+            else -> error("YouTube answered ${response.responseCode()} for the feed of a channel")
+        }
+    }
+
+    /** The videos in the Atom feed [xml] of [channel]. */
+    private fun feedVideos(xml: String, channel: Channel): List<Video> {
+        val parser = Xml.newPullParser().apply { setInput(StringReader(xml)) }
+        val videos = ArrayList<Video>()
+        // What is known of the entry being read. Outside an entry the same tags describe the feed.
+        // The parser gives tag names without their prefix: "yt:videoId" is "videoId".
+        var inEntry = false
+        var id = ""
+        var title = ""
+        var author = ""
+        var published = 0L
+        var thumbnail: String? = null
+        var views = -1L
+        while (true) {
+            when (parser.next()) {
+                XmlPullParser.END_DOCUMENT -> return videos
+                XmlPullParser.START_TAG -> when (parser.name) {
+                    "entry" -> {
+                        inEntry = true
+                        id = ""; title = ""; author = channel.title; published = 0; thumbnail = null; views = -1
+                    }
+                    "videoId" -> if (inEntry) id = parser.nextText()
+                    "title" -> if (inEntry) title = parser.nextText()
+                    "name" -> if (inEntry) author = parser.nextText()
+                    "published" -> if (inEntry) {
+                        published = runCatching { OffsetDateTime.parse(parser.nextText()).toEpochSecond() }.getOrDefault(0)
+                    }
+                    "thumbnail" -> if (inEntry) thumbnail = parser.getAttributeValue(null, "url")
+                    "statistics" -> if (inEntry) views = parser.getAttributeValue(null, "views")?.toLongOrNull() ?: -1
+                }
+                XmlPullParser.END_TAG -> if (parser.name == "entry") {
+                    inEntry = false
+                    if (id.isNotEmpty()) {
+                        videos += Video(
+                            "https://www.youtube.com/watch?v=$id", title, author, channel.url, thumbnail = thumbnail, views = views,
+                            uploaded = published.takeIf { it > 0 }?.let(::formatAgo), uploadedAt = published,
+                        )
+                    }
+                }
+            }
+        }
     }
 
     fun playlist(url: String): Feed {

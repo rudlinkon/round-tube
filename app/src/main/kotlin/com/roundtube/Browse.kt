@@ -113,6 +113,7 @@ fun FeedGrid(
     actions: Actions,
     header: (@Composable () -> Unit)? = null,
     onItem: (Item) -> Unit = actions.open,
+    card: @Composable (Item, () -> Unit) -> Unit = { item, onClick -> ItemCard(item, onClick) },
 ) {
     LazyVerticalGrid(
         GridCells.Adaptive(230.dp),
@@ -122,7 +123,7 @@ fun FeedGrid(
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         header?.let { item(span = { GridItemSpan(maxLineSpan) }) { it() } }
-        items(state.items) { item -> ItemCard(item) { onItem(item) } }
+        items(state.items) { item -> card(item) { onItem(item) } }
         pagedFooter(state, actions.goToDownloads)
     }
 }
@@ -188,8 +189,13 @@ fun SubscriptionsPage(feed: PagedState<Item>, actions: Actions) {
     }
     // Imported channels come without their pictures.
     LaunchedEffect(Net.online) { Takeout.fetchPictures() }
+    // The feed's videos get the picture their channel has now; it may have arrived after the feed.
+    val pictures = Store.subscriptions.associate { it.url to it.thumbnail }
     FeedGrid(
         feed, actions,
+        card = { item, onClick ->
+            ItemCard(if (item is Video) item.copy(uploaderAvatar = pictures[item.uploaderUrl]) else item, onClick)
+        },
         header = {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 rowItems(Store.subscriptions, key = { it.url }) { channel ->
