@@ -23,6 +23,8 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -240,14 +242,21 @@ class PlaybackService : MediaSessionService() {
      * notification, on the steering wheel) move through [Playback.queue].
      */
     private inner class QueuePlayer(player: Player) : ForwardingPlayer(player) {
-        override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon()
-            .addAll(
-                COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-            )
-            .build()
+        /** Each listener with the wrapper it is registered under. */
+        private val wrappers = HashMap<Player.Listener, Player.Listener>()
+
+        override fun getAvailableCommands(): Player.Commands = withQueueCommands(super.getAvailableCommands())
 
         override fun isCommandAvailable(command: Int) = availableCommands.contains(command)
+
+        // The real player reports its commands to listeners as well, and there the next button
+        // is missing again, since it holds a single video. So listeners get the commands corrected.
+        override fun addListener(listener: Player.Listener) =
+            super.addListener(wrappers.getOrPut(listener) { withQueueCommands(listener) })
+
+        override fun removeListener(listener: Player.Listener) {
+            wrappers.remove(listener)?.let { super.removeListener(it) }
+        }
         override fun hasNextMediaItem() = true
         override fun hasPreviousMediaItem() = true
         override fun seekToNext() = next()
@@ -271,6 +280,42 @@ class PlaybackService : MediaSessionService() {
     }
 
     private companion object {
+        /** [commands] with next and previous, which this app always offers: they move through its queue. */
+        fun withQueueCommands(commands: Player.Commands): Player.Commands = commands.buildUpon()
+            .addAll(
+                Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            )
+            .build()
+
+        /**
+         * [listener], told of the player's commands with next and previous added
+         * and of every other event as it is. A proxy, because the listener has
+         * dozens of events, more with each library version, and none may get lost.
+         */
+        fun withQueueCommands(listener: Player.Listener): Player.Listener = Proxy.newProxyInstance(
+            Player.Listener::class.java.classLoader, arrayOf(Player.Listener::class.java),
+        ) { proxy, method, args ->
+            // Only the event about the commands has them as its one argument.
+            val commands = args?.singleOrNull() as? Player.Commands
+            when {
+                method.declaringClass == Any::class.java -> when (method.name) {
+                    "equals" -> proxy === args?.firstOrNull()
+                    "hashCode" -> System.identityHashCode(proxy)
+                    else -> "withQueueCommands($listener)"
+                }
+                commands != null -> {
+                    listener.onAvailableCommandsChanged(withQueueCommands(commands))
+                    null
+                }
+                else -> try {
+                    method.invoke(listener, *(args ?: emptyArray()))
+                } catch (e: InvocationTargetException) {
+                    throw e.cause ?: e
+                }
+            }
+        } as Player.Listener
+
         const val MAX_RETRIES = 2
         const val SEEK_STEP_MS = 10_000L
     }
