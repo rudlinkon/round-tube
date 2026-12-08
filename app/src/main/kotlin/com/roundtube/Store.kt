@@ -17,6 +17,11 @@ import org.json.JSONObject
  */
 object Store {
     private const val HISTORY_LIMIT = 200
+    private const val POSITION_LIMIT = 300
+
+    /** A video stopped this close to its start or its end starts from the beginning next time. */
+    private const val START_MARGIN_MS = 5_000L
+    private const val END_MARGIN_MS = 10_000L
     private lateinit var prefs: SharedPreferences
 
     val history = mutableStateListOf<Video>()
@@ -28,6 +33,9 @@ object Store {
     var autoplay by mutableStateOf(true)
         private set
 
+    /** Where each unfinished video stopped, in milliseconds, by video URL; the latest last. */
+    private var positions by mutableStateOf<Map<String, Long>>(emptyMap())
+
     fun init(context: Context) {
         prefs = context.getSharedPreferences("store", Context.MODE_PRIVATE)
         history += read("history", ::video)
@@ -35,6 +43,10 @@ object Store {
         subscriptions += read("subscriptions", ::channel)
         maxHeight = prefs.getInt("maxHeight", 720)
         autoplay = prefs.getBoolean("autoplay", true)
+        positions = runCatching {
+            val saved = JSONObject(prefs.getString("positions", null) ?: "{}")
+            LinkedHashMap<String, Long>().apply { saved.keys().forEach { put(it, saved.getLong(it)) } }
+        }.getOrDefault(emptyMap())
     }
 
     fun changeMaxHeight(height: Int) {
@@ -45,6 +57,27 @@ object Store {
     fun changeAutoplay(on: Boolean) {
         autoplay = on
         prefs.edit().putBoolean("autoplay", on).apply()
+    }
+
+    /** Where to start [url]: the point it was last left at, or 0. */
+    fun position(url: String): Long = positions[url] ?: 0
+
+    /** How much of [video] has been watched, from 0 to 1. */
+    fun watched(video: Video): Float {
+        if (video.durationSec <= 0) return 0f
+        return (position(video.url) / (video.durationSec * 1000f)).coerceIn(0f, 1f)
+    }
+
+    /** Remembers that [url] was left at [positionMs], or forgets it when the video is as good as over. */
+    fun savePosition(url: String, positionMs: Long, durationMs: Long) {
+        val keep = positionMs.takeIf { it >= START_MARGIN_MS && it < durationMs - END_MARGIN_MS }
+        if (positions[url] == keep) return
+        val changed = LinkedHashMap(positions)
+        changed.remove(url)
+        if (keep != null) changed[url] = keep
+        while (changed.size > POSITION_LIMIT) changed.remove(changed.keys.first())
+        positions = changed
+        prefs.edit().putString("positions", JSONObject(changed as Map<*, *>).toString()).apply()
     }
 
     fun addHistory(video: Video) {

@@ -151,7 +151,14 @@ class PlaybackService : MediaSessionService() {
                     failures = 0
                     waitMs = FIRST_WAIT_MS
                 }
-                if (state == Player.STATE_ENDED) next()
+                if (state == Player.STATE_ENDED) {
+                    rememberPosition()
+                    next()
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) rememberPosition()
             }
 
             override fun onPlayerError(e: PlaybackException) {
@@ -176,6 +183,12 @@ class PlaybackService : MediaSessionService() {
         // foreground the system may stop this service, and that would end the wait for a connection.
         setForegroundServiceTimeoutMs(IDLE_FOREGROUND_MS)
         scope.launch { Net.connected.collect { if (Playback.waiting) attempt?.invoke() } }
+        scope.launch {
+            while (true) {
+                delay(POSITION_SAVE_MS)
+                if (player.isPlaying) rememberPosition()
+            }
+        }
 
         val openApp = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -186,7 +199,7 @@ class PlaybackService : MediaSessionService() {
             .build()
         Playback.service = this
         // A video is open, yet this service is new: the system stopped the last one, as it does
-        // after a long pause with another app in front. Load the video again.
+        // after a long pause with another app in front. Load the video again, where it was left.
         if (Playback.index >= 0) playAt(Playback.index, isRetry = Playback.waiting, play = Playback.waiting)
     }
 
@@ -194,6 +207,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         Playback.service = null
+        rememberPosition()
         scope.cancel()
         session?.release()
         session = null
@@ -202,7 +216,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Starts the queue's video at [position]. It starts from the beginning,
+     * Starts the queue's video at [position]. It starts where it was last left,
      * unless [startMs] says where. [isRetry] marks another attempt at a video
      * that failed, which then keeps [play]: whether it was playing or paused.
      */
@@ -219,6 +233,7 @@ class PlaybackService : MediaSessionService() {
         waitJob?.cancel()
         waitJob = null
         if (!isRetry) {
+            rememberPosition()
             failures = 0
             waitMs = FIRST_WAIT_MS
             this.advancing = advancing
@@ -275,8 +290,8 @@ class PlaybackService : MediaSessionService() {
     /** Hands a looked-up video to the player. */
     private fun start(resolved: Resolved, startMs: Long?, play: Boolean) {
         val video = resolved.details.video
-        // A live stream starts at "now"; anything else from the beginning, unless told where.
-        val at = if (video.live) C.TIME_UNSET else startMs ?: 0L
+        // A live stream starts at "now"; anything else where it was left, unless told where.
+        val at = if (video.live) C.TIME_UNSET else startMs ?: Store.position(video.url)
         player.setMediaItem(mediaItem(resolved), at)
         player.prepare()
         player.playWhenReady = play
@@ -346,10 +361,19 @@ class PlaybackService : MediaSessionService() {
         if (waitingAttempt != null) waitingAttempt() else reload()
     }
 
+    /** Notes how far the loaded video has played, so it can start there next time. */
+    private fun rememberPosition() {
+        val url = player.currentMediaItem?.mediaId ?: return
+        val duration = player.duration
+        if (duration == C.TIME_UNSET || player.isCurrentMediaItemLive) return
+        Store.savePosition(url, player.currentPosition, duration)
+    }
+
     /** Loads the current video again, from where it is now. */
     fun reload() = playAt(Playback.index, player.currentPosition.takeIf { !Playback.pending && player.currentMediaItem != null })
 
     fun close() {
+        rememberPosition()
         loadJob?.cancel()
         waitJob?.cancel()
         waitJob = null
@@ -478,6 +502,7 @@ class PlaybackService : MediaSessionService() {
         const val MAX_RETRIES = 2
         const val MAX_SKIPS = 3
         const val SEEK_STEP_MS = 10_000L
+        const val POSITION_SAVE_MS = 5_000L
 
         /** Pauses between attempts while the connection is missing: short at first, then longer. */
         const val FIRST_WAIT_MS = 2_000L

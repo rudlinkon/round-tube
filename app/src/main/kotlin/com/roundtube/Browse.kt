@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -306,6 +307,12 @@ private fun Thumbnail(item: Item, modifier: Modifier) {
                 color = Color.White,
                 style = MaterialTheme.typography.labelSmall,
             )
+        }
+        // As on YouTube: a red line shows how much of the video has been watched.
+        val watched = if (item is Video) Store.watched(item) else 0f
+        if (watched > 0f) {
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.3f)))
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(watched).height(4.dp).background(Accent))
         }
     }
 }
