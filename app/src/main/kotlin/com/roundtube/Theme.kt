@@ -88,6 +88,15 @@ object AppIcons {
         moveTo(12f, 8f); verticalLineToRelative(5f); lineToRelative(4.28f, 2.54f); lineToRelative(0.72f, -1.21f)
         lineToRelative(-3.5f, -2.08f); verticalLineTo(8f); close()
     }
+    val Mic = vector {
+        moveTo(12f, 14f); curveToRelative(1.66f, 0f, 3f, -1.34f, 3f, -3f); verticalLineTo(5f)
+        curveToRelative(0f, -1.66f, -1.34f, -3f, -3f, -3f); reflectiveCurveTo(9f, 3.34f, 9f, 5f); verticalLineToRelative(6f)
+        curveToRelative(0f, 1.66f, 1.34f, 3f, 3f, 3f); close()
+        moveTo(17.3f, 11f); curveToRelative(0f, 3f, -2.54f, 5.1f, -5.3f, 5.1f); reflectiveCurveTo(6.7f, 14f, 6.7f, 11f)
+        horizontalLineTo(5f); curveToRelative(0f, 3.41f, 2.72f, 6.23f, 6f, 6.72f); verticalLineTo(21f)
+        horizontalLineToRelative(2f); verticalLineToRelative(-3.28f); curveToRelative(3.28f, -0.48f, 6f, -3.3f, 6f, -6.72f)
+        close()
+    }
     val Pause = vector {
         moveTo(6f, 5f); horizontalLineToRelative(4f); verticalLineToRelative(14f); horizontalLineToRelative(-4f); close()
         moveTo(14f, 5f); horizontalLineToRelative(4f); verticalLineToRelative(14f); horizontalLineToRelative(-4f); close()

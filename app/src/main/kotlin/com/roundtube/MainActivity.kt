@@ -5,9 +5,11 @@ import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,6 +64,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -212,6 +214,24 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
         }
     }
 
+    // A search by voice goes through the device's own speech app, where it has one.
+    val context = LocalContext.current
+    val speech = remember {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+    }
+    val canListen = remember { speech.resolveActivity(context.packageManager) != null }
+    val listener = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        // The first of the texts it heard is the most likely one.
+        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(::submit)
+    }
+    val listen: (() -> Unit)? = if (!canListen) null else {
+        {
+            keyboard?.hide()
+            runCatching { listener.launch(speech) }
+        }
+    }
+
     // Wait for the player service before opening a link from another app.
     LaunchedEffect(incomingLink, controller) {
         if (incomingLink != null && controller != null) {
@@ -270,6 +290,7 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
                 },
                 onBack = { if (searching) searching = false else stack.removeAt(stack.lastIndex) },
                 onSubmit = ::submit,
+                onVoice = listen,
             )
             if (!Net.online) {
                 Text(
@@ -410,6 +431,8 @@ private fun TopBar(
     onSearch: () -> Unit,
     onBack: () -> Unit,
     onSubmit: (String) -> Unit,
+    /** Starts a search by voice; null on a device that cannot listen. */
+    onVoice: (() -> Unit)?,
 ) {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (searching || page != null) {
@@ -436,6 +459,8 @@ private fun TopBar(
                     trailingIcon = {
                         if (text.isNotEmpty()) {
                             IconButton(onClick = { onText("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear") }
+                        } else if (onVoice != null) {
+                            VoiceButton(onVoice)
                         }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -463,7 +488,10 @@ private fun TopBar(
                         style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.weight(1f))
+                // As on the YouTube site, the microphone has its own round button beside the field.
+                Box(Modifier.weight(1f).padding(start = 8.dp)) {
+                    onVoice?.let { Box(Modifier.clip(CircleShape).background(Raised)) { VoiceButton(it) } }
+                }
             }
             page != null -> PageTitle(
                 page.title,
@@ -472,8 +500,16 @@ private fun TopBar(
             )
             else -> Logo(Modifier.weight(1f))
         }
-        if (!searching && !wide) IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = "Search") }
+        if (!searching && !wide) {
+            onVoice?.let { VoiceButton(it) }
+            IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = "Search") }
+        }
     }
+}
+
+@Composable
+private fun VoiceButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) { Icon(AppIcons.Mic, contentDescription = "Search by voice") }
 }
 
 @Composable
