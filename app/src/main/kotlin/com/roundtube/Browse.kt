@@ -1,5 +1,6 @@
 package com.roundtube
 
+import android.text.format.Formatter
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -267,6 +268,17 @@ fun DownloadsPage(actions: Actions) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Message("No downloads yet", "Tap Download under a video to watch it without internet.")
             }
+        } else {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                val used = Downloads.items.sumOf { it.bytes }
+                // The free space changes with what the downloads take up.
+                val free = remember(used) { Downloads.freeBytes }
+                Text(
+                    "${Formatter.formatShortFileSize(context, used)} used · ${Formatter.formatShortFileSize(context, free)} free",
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = Muted,
+                )
+            }
         }
         items(Downloads.items) { download ->
             Column {
@@ -283,12 +295,16 @@ fun DownloadsPage(actions: Actions) {
                 ) {
                     val failed = download.status == DownloadStatus.FAILED
                     Text(
-                        when (download.status) {
-                            DownloadStatus.QUEUED -> "Waiting"
-                            DownloadStatus.RUNNING -> "Downloading ${(download.progress * 100).toInt()}%"
-                            DownloadStatus.DONE -> "Downloaded"
-                            DownloadStatus.FAILED -> if (Net.online) "Download failed" else "Waiting for a connection"
-                        },
+                        joinDots(
+                            when (download.status) {
+                                DownloadStatus.QUEUED -> "Waiting"
+                                DownloadStatus.RUNNING ->
+                                    if (download.waiting) "Waiting for a connection" else "Downloading ${(download.progress * 100).toInt()}%"
+                                DownloadStatus.DONE -> "Downloaded"
+                                DownloadStatus.FAILED -> "Download failed"
+                            },
+                            download.bytes.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) },
+                        ),
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Muted,

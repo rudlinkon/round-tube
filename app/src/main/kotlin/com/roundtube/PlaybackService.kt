@@ -368,7 +368,7 @@ class PlaybackService : MediaSessionService() {
         val streams = Streams(
             Uri.fromFile(download.videoFile).toString(),
             if (download.hasAudio) Uri.fromFile(download.audioFile).toString() else null,
-            isHls = false, subtitles = emptyList(),
+            isHls = false, subtitles = download.subtitles,
         )
         Playback.details = details
         Store.addHistory(video)
