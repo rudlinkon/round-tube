@@ -46,16 +46,35 @@ has been tried on the real head unit yet. Landscape was tried at 1280x720,
 - [x] History, saved videos and downloads in columns on a wide screen
 - [x] Turning the screen while watching does not interrupt the video
 
-## Written, not tested
-
-- [ ] Download of a long video, and its progress display
-- [ ] Download continuing while another app is in front
-- [ ] Retry of a failed or interrupted download, continuing the partial file
-- [ ] Playlist page and "Play all"
-- [ ] Subtitles (CC button)
-- [ ] Live stream playback
-- [ ] Pasting a YouTube link into the search box
-- [ ] Opening YouTube links and "Share" from other apps
+- [x] Download of a long video (170 MB), and its progress display
+- [x] Download continuing while another app is in front
+- [x] Retry of an interrupted download, continuing the partial file
+- [x] A download waits for the connection ("Waiting for a connection") and
+      continues by itself
+- [x] Storage used by the downloads, free space, and the size of each download
+- [x] Subtitles (CC button), also for downloaded videos without internet
+- [x] Playlist page, "Play all", and starting from any video of the playlist
+- [x] Live stream playback
+- [x] Pasting a YouTube link (video, channel) into the search box
+- [x] "Share" from other apps, and opening YouTube links. Where the YouTube
+      app is installed, Android sends links to it until RoundTube is chosen
+      for them in the system settings
+- [x] Playback waits when the connection is missing and continues by itself
+      at the same position. This includes Wi-Fi that stays connected with no
+      internet behind it, a video opened without internet, and waiting with
+      another app in front
+- [x] A notice over the picture says why nothing plays, with "Try now" and
+      "Go to downloads"
+- [x] A video that cannot be played is passed over when autoplay or the next
+      button reaches it
+- [x] The open video comes back, where it was left, after the system stopped
+      the playback service
+- [x] A video starts where it was left; a red bar on its thumbnail shows how
+      far it was watched
+- [x] Queue from any list: "Play next", "Add to queue", "Remove from queue"
+- [x] The next button stays usable on screen for every video
+- [x] Settings under You: autoplay, pause for phone calls
+- [x] Pause while a phone call has the sound, and play on afterwards
 
 ## To do
 
@@ -64,12 +83,18 @@ has been tried on the real head unit yet. Landscape was tried at 1280x720,
 - [ ] Check whether the head unit stops the app in the background; add a
       battery-optimisation exemption if it does
 - [ ] Check 720p playback smoothness on the head unit's decoder
-- [ ] Setting to respect audio focus (pause for phone calls)
-- [ ] Remember and resume the position of a video
-- [ ] Add a video to the queue from a list
+- [ ] Check "pause for phone calls" with a real Bluetooth call and the head
+      unit's voice assistant
 - [ ] Release build with a signing key
-- [ ] Subtitles for downloaded videos
-- [ ] Show how much storage the downloads use
+
+## Known problems
+
+- Some videos are reported by YouTube as "not available" to the extractor
+  although they play on youtube.com. They show a message and are passed over
+  by autoplay.
+- The emulator's software decoder fails now and then when the buffer runs
+  empty. The automatic retry covers it; whether the head unit's decoder does
+  the same is not known.
 
 ## Not possible
 

@@ -26,7 +26,10 @@ possible without a Google account.
 - The activity holds only a `MediaController`, a remote control for that
   player.
 - The player does not handle audio focus (`handleAudioFocus = false`), so it
-  does not pause when a camera app asks for focus.
+  does not pause when a camera app or another player takes the sound. The
+  service asks for audio focus itself and reacts to one case only: a short
+  loss, which is a phone call or a voice assistant. Then it pauses and plays
+  on afterwards. A setting switches this off.
 - The service chooses the next video itself, so the queue and autoplay advance
   without the activity.
 - NewPipeExtractor reads YouTube's pages and returns search results, feeds,
@@ -53,14 +56,14 @@ possible without a Google account.
 | `App.kt` | Starts the extractor and the local store |
 | `OkHttpDownloader.kt` | HTTP transport for the extractor |
 | `YouTube.kt` | All calls to YouTube: feeds, search, channel, playlist, comments, stream lookup |
-| `Store.kt` | History, saved videos, subscriptions and settings on the device |
-| `PlaybackService.kt` | The player, the queue, autoplay, retry after errors |
+| `Store.kt` | History, saved videos, subscriptions, settings and how far each video was watched, on the device |
+| `PlaybackService.kt` | The player, the queue, autoplay, retry after errors, waiting for the connection |
 | `Downloads.kt` | Offline downloads: the list, the file transfer, the download service |
 | `MainActivity.kt` | Activity, navigation tabs, top bar, search |
 | `Browse.kt` | Home, subscriptions, downloads, library, result lists, video cards |
 | `Watch.kt` | Watch page (player, details, up next, comments) and the mini player |
 | `Paging.kt` | Page-by-page loading and the offline and error messages |
-| `Net.kt` | Whether the device is connected |
+| `Net.kt` | Whether the device is connected, and a signal when the connection returns |
 | `Theme.kt` | Colours, pill buttons and extra icons |
 | `Format.kt` | Number, duration and text formatting |
 
@@ -73,10 +76,24 @@ possible without a Google account.
 - Live streams are played as HLS.
 - The player holds one video at a time, since every video needs a fresh URL
   lookup. A `ForwardingPlayer` maps the next and previous commands (on-screen
-  buttons, notification, steering-wheel keys) to the app's own queue.
+  buttons, notification, steering-wheel keys) to the app's own queue. It also
+  corrects the commands the player reports to its listeners; otherwise the
+  next button is disabled, because the player itself has no next video.
+- While the next video is looked up, the previous one stays in the player,
+  paused and hidden. An empty player makes the service leave the foreground,
+  and with another app in front the system then stops it.
 - After a playback error the service looks the video up again and resumes at
   the same position, up to two times per video. This covers expired stream
   URLs and occasional decoder failures.
+- A video that cannot be played is passed over when autoplay or the next
+  button reached it, up to three in a row.
+- How far a video was watched is saved every few seconds, for the last 300
+  videos. A video starts there the next time, unless it was near its start or
+  its end.
+- "Play next" and "Add to queue" in the menu of a video put it into the queue
+  from any list.
+- When the system stops the service after a long pause, the open video is
+  loaded again, paused where it was, as soon as the service is back.
 
 ## Offline downloads
 
@@ -87,9 +104,13 @@ possible without a Google account.
   YouTube slows down a download that asks for a whole file at once.
 - A foreground service (`DownloadService`, type `dataSync`) keeps downloads
   going, one video at a time, while another app is in front.
-- A lost connection is retried in place. A download cut off by an app stop is
-  shown as failed and can be retried; it continues its partial files when the
-  same streams are on offer.
+- A lost connection is retried in place for as long as it takes; the
+  download shows "Waiting for a connection" meanwhile. A download cut off by
+  an app stop is shown as failed and can be retried; it continues its partial
+  files when the same streams are on offer.
+- The subtitles are saved with the video, so they work offline.
+- The downloads page shows the space the downloads use, the free space, and
+  the size of each download.
 - The quality is the one set in the app at the time of the download.
 - A downloaded video always plays from its files. With a connection the
   description and related videos are fetched as well.
@@ -133,6 +154,14 @@ A head unit's screen is wide and short, so height is spent with care:
 - A thin "No connection" bar sits under the top bar.
 - Pages reload by themselves when the connection returns.
 - Downloads, history and saved videos work without a connection.
+- A video that loses the connection shows a notice over the picture and
+  continues by itself, at the same position, when the connection is back. The
+  system does not always report internet that returns behind a Wi-Fi that
+  stayed connected, so the service does not wait to be told: it tries again
+  after 2 seconds, then at growing intervals up to 15 seconds. "Try now" on
+  the notice tries at once.
+- The same holds with another app in front. The service stays in the
+  foreground for up to an hour while it waits.
 
 ## Limits
 
@@ -140,8 +169,9 @@ A head unit's screen is wide and short, so height is spent with care:
   writing comments, and no sync of subscriptions or history with YouTube.
   Subscriptions, saved videos and history exist only on the device.
 - While another app is in front, only the sound plays.
-- Because audio focus is ignored, the app also keeps playing during phone
-  calls and over other music apps; it has to be paused by hand.
+- Because audio focus is otherwise ignored, the app keeps playing over other
+  music apps; it has to be paused by hand. With "Pause for phone calls"
+  switched off (You, Settings) it keeps playing during calls as well.
 - Whether the head unit mutes media sound while the camera is shown is a
   firmware setting ("reverse mute") and outside this app's control.
 
@@ -161,3 +191,6 @@ A head unit's screen is wide and short, so height is spent with care:
 2. Copy `app/build/outputs/apk/debug/app-debug.apk` to a USB stick.
 3. Open it with the head unit's file manager and allow installing from
    unknown sources.
+4. To open YouTube links from other apps in RoundTube while the YouTube app
+   is installed: system settings, Apps, RoundTube, "Open by default", and
+   allow the supported links. "Share" to RoundTube works without this.
