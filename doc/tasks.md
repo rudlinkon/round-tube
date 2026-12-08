@@ -1,8 +1,8 @@
 # RoundTube task list
 
-Status of each task. "Tested" means tried on an Android 11 emulator; nothing
-has been tried on the real head unit yet. Landscape was tried at 1280x720,
-853x480 and 1280x480 dp, the sizes head units commonly have.
+Status of each task. "Tested" means tried on an Android 11 emulator; what was
+tried in the car is listed under "Tried on the head unit". Landscape was tried
+at 1280x720, 853x480 and 1280x480 dp, the sizes head units commonly have.
 
 ## Done and tested
 
@@ -76,10 +76,17 @@ has been tried on the real head unit yet. Landscape was tried at 1280x720,
 - [x] Settings under You: autoplay, pause for phone calls
 - [x] Pause while a phone call has the sound, and play on afterwards
 
+## Tried on the head unit
+
+- [x] Installed in the car; the app works as it does on the emulator
+- [x] Playback continues while the 360-degree camera is shown
+- [x] In reverse gear the video pauses, and plays on by itself when the gear
+      is left. This is accepted. Why it pauses is not confirmed; the head unit
+      may take the sound for that time, which "pause for phone calls" answers
+      with a pause
+
 ## To do
 
-- [ ] Install and try on the real head unit
-- [ ] Check playback while the reverse and 360-degree cameras are shown
 - [ ] Check whether the head unit stops the app in the background; add a
       battery-optimisation exemption if it does
 - [ ] Check 720p playback smoothness on the head unit's decoder
