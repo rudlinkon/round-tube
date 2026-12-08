@@ -1,5 +1,6 @@
 package com.roundtube
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -24,6 +25,11 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -317,6 +323,35 @@ private fun Thumbnail(item: Item, modifier: Modifier) {
     }
 }
 
+/** The three dots on a video in a list: what can be done with it without opening it. */
+@Composable
+private fun VideoMenu(video: Video) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        // Narrow, to leave the title its room; a touch a little beside it still counts.
+        Box(
+            Modifier.size(width = 24.dp, height = 40.dp).clip(CircleShape).clickable { open = true },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Muted) }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            val choice: @Composable (String, String, () -> Unit) -> Unit = { label, done, action ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        open = false
+                        action()
+                        Toast.makeText(context, done, Toast.LENGTH_SHORT).show()
+                    },
+                )
+            }
+            choice("Play next", "Plays next") { Playback.enqueue(video, next = true) }
+            choice("Add to queue", "Added to the queue") { Playback.enqueue(video, next = false) }
+            if (Playback.isQueued(video)) choice("Remove from queue", "Removed from the queue") { Playback.dequeue(video) }
+        }
+    }
+}
+
 private fun subtitle(item: Item): String = when (item) {
     is Video -> joinDots(
         item.uploader,
@@ -346,13 +381,7 @@ fun ItemCard(item: Item, onClick: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // Lists of one channel's videos come without its picture.
             if (item is Video && !item.uploaderAvatar.isNullOrEmpty()) Avatar(item.uploaderAvatar, 36)
-            Column {
-                Text(
-                    item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                Text(subtitle(item), color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-            }
+            TitleAndMenu(item, Modifier.weight(1f))
         }
     }
 }
@@ -361,7 +390,9 @@ fun ItemCard(item: Item, onClick: () -> Unit) {
 @Composable
 fun ItemRow(item: Item, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        // The menu button brings its own space on the right.
+        Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .padding(start = 12.dp, top = 6.dp, end = if (item is Video) 4.dp else 12.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // The picture takes up to 160dp, less in a narrow side panel so the title keeps its room.
@@ -371,6 +402,14 @@ fun ItemRow(item: Item, onClick: () -> Unit) {
         } else {
             Thumbnail(item, picture)
         }
+        TitleAndMenu(item, Modifier.weight(1f))
+    }
+}
+
+/** Title and details of [item], and for a video its menu button right beside them. */
+@Composable
+private fun TitleAndMenu(item: Item, modifier: Modifier) {
+    Row(modifier) {
         Column(Modifier.weight(1f)) {
             Text(
                 item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium,
@@ -378,5 +417,6 @@ fun ItemRow(item: Item, onClick: () -> Unit) {
             )
             Text(subtitle(item), color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
         }
+        if (item is Video) VideoMenu(item)
     }
 }

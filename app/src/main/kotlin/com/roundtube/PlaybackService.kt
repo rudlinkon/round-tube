@@ -77,6 +77,25 @@ object Playback {
         service?.playAt(position)
     }
 
+    /**
+     * Adds [video] to the queue: right after the playing video with [next],
+     * otherwise at the end. With nothing playing it starts.
+     */
+    fun enqueue(video: Video, next: Boolean) {
+        if (index < 0) return play(video)
+        // A video that is already waiting moves to its new place.
+        val kept = queue.filterIndexed { i, queued -> i <= index || queued.url != video.url }
+        queue = kept.toMutableList().apply { add(if (next) index + 1 else size, video) }
+    }
+
+    /** Takes [video] out of what is still to come. */
+    fun dequeue(video: Video) {
+        queue = queue.filterIndexed { i, queued -> i <= index || queued.url != video.url }
+    }
+
+    /** True when [video] is in the queue and still to come. */
+    fun isQueued(video: Video): Boolean = index >= 0 && queue.drop(index + 1).any { it.url == video.url }
+
     /** Stops playback and removes the video, so the app looks as it did on launch. */
     fun close() {
         service?.close()
