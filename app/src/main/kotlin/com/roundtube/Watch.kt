@@ -6,6 +6,7 @@ import android.view.MotionEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -52,8 +54,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -114,7 +118,8 @@ private class PlayerGestures(
     }
 
     override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-        if (!skippedJustNow()) view.performClick() // shows or hides the controls
+        // Shows or hides the controls; not under a notice about a failure, which has its own buttons.
+        if (!skippedJustNow() && Playback.error == null) view.performClick()
         return true
     }
 
@@ -165,36 +170,42 @@ private fun PlayerSurface(
     val skip by rememberUpdatedState(onSkip)
     val fast by rememberUpdatedState(onFast)
     val drag by rememberUpdatedState(onDrag)
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            PlayerView(context).apply {
-                keepScreenOn = true
-                useController = controls
-                if (controls) {
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                    setShowSubtitleButton(true)
-                    setFullscreenButtonClickListener(onFullscreen)
-                    val gestures = PlayerGestures(this, { f, s -> skip(f, s) }, { fast(it) }, { drag(it) })
-                    val detector = GestureDetector(context, gestures)
-                    // Touches on the control buttons and the seek bar never get here; the rest do.
-                    setOnTouchListener { _, event ->
-                        detector.onTouchEvent(event)
-                        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                            gestures.release()
+    Box(modifier) {
+        AndroidView(
+            modifier = Modifier.matchParentSize(),
+            factory = { context ->
+                PlayerView(context).apply {
+                    keepScreenOn = true
+                    useController = controls
+                    if (controls) {
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                        setShowSubtitleButton(true)
+                        setFullscreenButtonClickListener(onFullscreen)
+                        val gestures = PlayerGestures(this, { f, s -> skip(f, s) }, { fast(it) }, { drag(it) })
+                        val detector = GestureDetector(context, gestures)
+                        // Touches on the control buttons and the seek bar never get here; the rest do.
+                        setOnTouchListener { _, event ->
+                            detector.onTouchEvent(event)
+                            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                                gestures.release()
+                            }
+                            true
                         }
-                        true
                     }
                 }
-            }
-        },
-        update = {
-            it.player = player
-            // Fullscreen also ends without its button, by the back key or a drag.
-            if (controls) it.setFullscreenButtonState(fullscreen)
-        },
-        onRelease = { it.player = null },
-    )
+            },
+            update = {
+                it.player = player
+                // Fullscreen also ends without its button, by the back key or a drag.
+                if (controls) it.setFullscreenButtonState(fullscreen)
+                // A notice about a failure takes the place of the player's own buttons.
+                if (controls && Playback.error != null) it.hideController()
+            },
+            onRelease = { it.player = null },
+        )
+        // Until the next video is ready the player holds the previous one: not to be seen or touched.
+        if (Playback.pending) Box(Modifier.matchParentSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } })
+    }
 }
 
 /** The player with everything about the video: details, up next and comments. */
@@ -240,6 +251,12 @@ fun WatchPage(
                 )
             }
             if (fast) GestureHint("2x speed", Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+            // The player shows nothing of its own while a video is looked up or has failed.
+            if (Playback.error != null) {
+                PlaybackNotice(Modifier.align(Alignment.Center), actions)
+            } else if (Playback.loading) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+            }
             if (!fullscreen) {
                 IconButton(onClick = onMinimize, modifier = Modifier.align(Alignment.TopStart)) {
                     Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White)
@@ -295,6 +312,26 @@ private fun BoxWithConstraintsScope.WatchDetails(layout: WatchLayout, actions: A
     )
 }
 
+/** Over the picture: why nothing is playing, and what can be done about it. */
+@Composable
+private fun PlaybackNotice(modifier: Modifier, actions: Actions) {
+    val message = Playback.error ?: return
+    Column(
+        modifier.padding(12.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            message, color = Color.White, style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(if (Playback.waiting) "Try now" else "Try again", onClick = Playback::retry)
+            if (Playback.waiting || !Net.online) Pill("Go to downloads", selected = true, onClick = actions.goToDownloads)
+        }
+    }
+}
+
 @Composable
 private fun GestureHint(text: String, modifier: Modifier) {
     Text(
@@ -333,7 +370,7 @@ private fun SidePanel(modifier: Modifier, header: (@Composable () -> Unit)?, act
             items(related) { item -> ItemRow(item) { actions.open(item) } }
             if (index >= queue.lastIndex && related.isEmpty() && !Playback.loading) {
                 item {
-                    if (Net.online) Message("Nothing up next", null)
+                    if (Net.online && !Playback.waiting) Message("Nothing up next", null)
                     else Message("You're offline", "Related videos show up when you're connected.")
                 }
             }
@@ -368,10 +405,6 @@ private fun VideoInfo(modifier: Modifier, actions: Actions, wide: Boolean = fals
     val details = Playback.details
     Column(modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (Playback.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
-        Playback.error?.let { message ->
-            Text(message, style = MaterialTheme.typography.bodyLarge)
-            if (!Net.online) Pill("Go to downloads", selected = true, onClick = actions.goToDownloads)
-        }
         if (details == null) return@Column
         val video = details.video
 

@@ -79,6 +79,9 @@ private fun <T> PagedFooter(state: PagedState<T>, onDownloads: (() -> Unit)?) {
     LaunchedEffect(Net.online) {
         if (Net.online && state.failure?.offline == true) state.loadNext()
     }
+    LaunchedEffect(state) {
+        Net.connected.collect { if (state.failure?.offline == true) state.loadNext() }
+    }
     when {
         state.loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = Color.White)

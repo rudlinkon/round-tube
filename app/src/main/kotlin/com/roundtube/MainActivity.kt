@@ -170,6 +170,7 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
         stack.clear()
         searching = false
         watching = false
+        fullscreen = false
         tab = target
     }
 

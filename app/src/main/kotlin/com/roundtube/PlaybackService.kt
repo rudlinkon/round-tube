@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,6 +48,18 @@ object Playback {
     var loading by mutableStateOf(false)
         internal set
     var error by mutableStateOf<String?>(null)
+        internal set
+
+    /** True while a missing connection holds playback up; it carries on by itself. */
+    var waiting by mutableStateOf(false)
+        internal set
+
+    /**
+     * True from the moment another video is asked for until it is ready. The
+     * player holds on to the previous video for that time, see [PlaybackService.playAt],
+     * so its picture is not the one to show.
+     */
+    var pending by mutableStateOf(false)
         internal set
 
     internal var service: PlaybackService? = null
@@ -73,6 +86,11 @@ object Playback {
     fun reload() {
         service?.reload()
     }
+
+    /** Tries the video that is not playing again, now. */
+    fun retry() {
+        service?.retry()
+    }
 }
 
 /**
@@ -92,6 +110,11 @@ class PlaybackService : MediaSessionService() {
      * hours and decoders occasionally trip; a fresh lookup fixes both.
      */
     private var failures = 0
+
+    /** While waiting for the connection: the timer of the next attempt, and the attempt itself. */
+    private var waitJob: Job? = null
+    private var attempt: (() -> Unit)? = null
+    private var waitMs = FIRST_WAIT_MS
 
     override fun onCreate() {
         super.onCreate()
@@ -113,19 +136,35 @@ class PlaybackService : MediaSessionService() {
             .build()
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) failures = 0
+                if (state == Player.STATE_READY) {
+                    failures = 0
+                    waitMs = FIRST_WAIT_MS
+                }
                 if (state == Player.STATE_ENDED) next()
             }
 
             override fun onPlayerError(e: PlaybackException) {
-                if (failures < MAX_RETRIES && Playback.index >= 0) {
-                    failures++
-                    playAt(Playback.index, player.currentPosition, isRetry = true)
-                } else {
-                    Playback.error = if (Net.online) "Playback stopped (${e.errorCodeName})." else "Connection lost."
+                // A failure of the previous video no longer matters: the next one is on its way.
+                if (Playback.index < 0 || Playback.pending) return
+                val position = player.currentPosition
+                val play = player.playWhenReady
+                when {
+                    // The connection went: keep trying for as long as it takes.
+                    e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                        e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                        waitForConnection(position, play)
+                    failures < MAX_RETRIES -> {
+                        failures++
+                        playAt(Playback.index, position, isRetry = true, play = play)
+                    }
+                    else -> Playback.error = if (Net.online) "Playback stopped (${e.errorCodeName})." else "Connection lost."
                 }
             }
         })
+        // An hour, not ten minutes, of staying in the foreground while nothing plays. Out of the
+        // foreground the system may stop this service, and that would end the wait for a connection.
+        setForegroundServiceTimeoutMs(IDLE_FOREGROUND_MS)
+        scope.launch { Net.connected.collect { if (Playback.waiting) attempt?.invoke() } }
 
         val openApp = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -135,6 +174,9 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(openApp)
             .build()
         Playback.service = this
+        // A video is open, yet this service is new: the system stopped the last one, as it does
+        // after a long pause with another app in front. Load the video again.
+        if (Playback.index >= 0) playAt(Playback.index, isRetry = Playback.waiting, play = Playback.waiting)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -148,43 +190,83 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    fun playAt(position: Int, startMs: Long = 0, isRetry: Boolean = false) {
+    /**
+     * Starts the queue's video at [position]. It starts from the beginning,
+     * unless [startMs] says where. [isRetry] marks another attempt at a video
+     * that failed, which then keeps [play]: whether it was playing or paused.
+     */
+    fun playAt(position: Int, startMs: Long? = null, isRetry: Boolean = false, play: Boolean = true) {
         val video = Playback.queue.getOrNull(position) ?: return
-        if (!isRetry) failures = 0
+        // An attempt made while waiting for the connection leaves the notice up until it succeeds.
+        val wasWaiting = isRetry && Playback.waiting
+        waitJob?.cancel()
+        waitJob = null
+        if (!isRetry) {
+            failures = 0
+            waitMs = FIRST_WAIT_MS
+        }
+        if (player.currentMediaItem?.mediaId != video.url) {
+            // Another video. The old one stays in the player until the new one is ready: an empty
+            // player makes this service leave the foreground, and with another app in front the
+            // system may not let it back in. The screen hides the old picture meanwhile.
+            player.pause()
+            Playback.pending = true
+            // Show what the list knew of the new video.
+            if (Playback.details?.video?.url != video.url) Playback.details = bareDetails(video)
+        }
         Playback.index = position
         Playback.loading = true
-        Playback.error = null
+        if (!wasWaiting) {
+            Playback.error = null
+            Playback.waiting = false
+        }
         loadJob?.cancel()
         loadJob = scope.launch {
-            Downloads.ready(video.url)?.let { return@launch playDownload(it, position, startMs) }
             try {
-                val resolved = withContext(Dispatchers.IO) { YouTube.resolve(video.url, Store.maxHeight) }
-                Playback.details = resolved.details
-                Playback.queue = Playback.queue.toMutableList().also {
-                    if (position < it.size) it[position] = resolved.details.video
+                val download = Downloads.ready(video.url)
+                if (download != null) {
+                    playDownload(download, position, startMs, play)
+                } else {
+                    val resolved = withContext(Dispatchers.IO) { YouTube.resolve(video.url, Store.maxHeight) }
+                    Playback.details = resolved.details
+                    Playback.queue = Playback.queue.toMutableList().also {
+                        if (position < it.size) it[position] = resolved.details.video
+                    }
+                    Store.addHistory(resolved.details.video)
+                    start(resolved, startMs, play)
                 }
-                Store.addHistory(resolved.details.video)
-                player.setMediaItem(mediaItem(resolved), startMs)
-                player.prepare()
-                player.play()
-                Playback.loading = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Playback.error = if (e.isOffline()) {
-                    "You're offline, and this video isn't downloaded."
-                } else {
-                    "This video can't be played. ${e.message.orEmpty()}"
-                }
                 Playback.loading = false
+                if (e.isOffline()) {
+                    waitForConnection(startMs, play)
+                } else {
+                    Playback.waiting = false
+                    Playback.error = "This video can't be played. ${e.message.orEmpty()}"
+                }
             }
         }
     }
 
+    /** Hands a looked-up video to the player. */
+    private fun start(resolved: Resolved, startMs: Long?, play: Boolean) {
+        val video = resolved.details.video
+        // A live stream starts at "now"; anything else from the beginning, unless told where.
+        val at = if (video.live) C.TIME_UNSET else startMs ?: 0L
+        player.setMediaItem(mediaItem(resolved), at)
+        player.prepare()
+        player.playWhenReady = play
+        Playback.loading = false
+        Playback.error = null
+        Playback.waiting = false
+        Playback.pending = false
+    }
+
     /** Plays the files on the device; nothing here needs internet. */
-    private suspend fun playDownload(download: Download, position: Int, startMs: Long) {
+    private suspend fun playDownload(download: Download, position: Int, startMs: Long?, play: Boolean) {
         val video = download.video
-        val details = Details(video, description = "", likes = -1, channel = null, related = emptyList(), heights = emptyList())
+        val details = bareDetails(video)
         val streams = Streams(
             Uri.fromFile(download.videoFile).toString(),
             if (download.hasAudio) Uri.fromFile(download.audioFile).toString() else null,
@@ -192,10 +274,7 @@ class PlaybackService : MediaSessionService() {
         )
         Playback.details = details
         Store.addHistory(video)
-        player.setMediaItem(mediaItem(Resolved(details, streams)), startMs)
-        player.prepare()
-        player.play()
-        Playback.loading = false
+        start(Resolved(details, streams), startMs, play)
 
         // With a connection, also show the description and related videos.
         val online = try {
@@ -208,10 +287,44 @@ class PlaybackService : MediaSessionService() {
         if (Playback.index == position) Playback.details = online.details.copy(heights = emptyList())
     }
 
-    fun reload() = playAt(Playback.index, player.currentPosition)
+    /** What can be shown of [video] before, or without, looking it up. */
+    private fun bareDetails(video: Video) =
+        Details(video, description = "", likes = -1, channel = null, related = emptyList(), heights = emptyList())
+
+    /**
+     * The connection is missing. That may be only the internet behind a Wi-Fi
+     * that stays connected, which the system does not always report, so this
+     * does not wait to be told: it tries the video again at growing intervals
+     * until it plays.
+     */
+    private fun waitForConnection(startMs: Long?, play: Boolean) {
+        val index = Playback.index
+        Playback.loading = false
+        Playback.waiting = true
+        Playback.error = "No connection. Playback continues when it is back."
+        val next = { playAt(index, startMs, isRetry = true, play = play) }
+        attempt = next
+        waitJob?.cancel()
+        waitJob = scope.launch {
+            delay(waitMs)
+            waitMs = (waitMs * 2).coerceAtMost(MAX_WAIT_MS)
+            next()
+        }
+    }
+
+    /** The user asks for another try: at once while waiting for the connection, a fresh start after a failure. */
+    fun retry() {
+        val waitingAttempt = attempt.takeIf { Playback.waiting }
+        if (waitingAttempt != null) waitingAttempt() else reload()
+    }
+
+    /** Loads the current video again, from where it is now. */
+    fun reload() = playAt(Playback.index, player.currentPosition.takeIf { !Playback.pending && player.currentMediaItem != null })
 
     fun close() {
         loadJob?.cancel()
+        waitJob?.cancel()
+        waitJob = null
         player.stop()
         player.clearMediaItems()
         Playback.queue = emptyList()
@@ -219,6 +332,8 @@ class PlaybackService : MediaSessionService() {
         Playback.details = null
         Playback.loading = false
         Playback.error = null
+        Playback.waiting = false
+        Playback.pending = false
     }
 
     /** Next in the queue, or, with autoplay on, the first related video not played yet. */
@@ -233,7 +348,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun previous() {
-        if (Playback.index <= 0 || player.currentPosition > 5_000) player.seekTo(0) else playAt(Playback.index - 1)
+        val started = !Playback.pending && player.currentPosition > 5_000
+        if (Playback.index <= 0 || started) player.seekTo(0) else playAt(Playback.index - 1)
     }
 
     /**
@@ -257,6 +373,22 @@ class PlaybackService : MediaSessionService() {
         override fun removeListener(listener: Player.Listener) {
             wrappers.remove(listener)?.let { super.removeListener(it) }
         }
+
+        /**
+         * True while what the player holds must not simply be started: it is the
+         * previous video, or one that broke off and is waiting for the connection.
+         * A press on play then means another try, unless one is under way.
+         */
+        private val held get() = Playback.pending || Playback.waiting
+
+        private fun playHeld() {
+            if (!Playback.loading) retry()
+        }
+
+        override fun play() = if (held) playHeld() else super.play()
+        override fun prepare() = if (held) Unit else super.prepare()
+        override fun setPlayWhenReady(playWhenReady: Boolean) =
+            if (playWhenReady && held) playHeld() else super.setPlayWhenReady(playWhenReady)
         override fun hasNextMediaItem() = true
         override fun hasPreviousMediaItem() = true
         override fun seekToNext() = next()
@@ -318,6 +450,11 @@ class PlaybackService : MediaSessionService() {
 
         const val MAX_RETRIES = 2
         const val SEEK_STEP_MS = 10_000L
+
+        /** Pauses between attempts while the connection is missing: short at first, then longer. */
+        const val FIRST_WAIT_MS = 2_000L
+        const val MAX_WAIT_MS = 15_000L
+        const val IDLE_FOREGROUND_MS = 60 * 60_000L
     }
 
     private fun mediaItem(resolved: Resolved): MediaItem {
