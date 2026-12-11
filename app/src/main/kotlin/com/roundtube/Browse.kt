@@ -265,6 +265,7 @@ private fun Settings() {
                 "Then choose the zip file it gives you, or the subscriptions.csv inside it.",
             rememberSubscriptionImport(),
         )
+        UpdateSetting()
         // Which build this is: the version of a release, or "dev" for one made by hand.
         val context = LocalContext.current
         val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() }
@@ -273,6 +274,29 @@ private fun Settings() {
             style = MaterialTheme.typography.bodySmall, color = Muted,
         )
     }
+}
+
+/** The setting that looks for a newer release on GitHub, and installs it. */
+@Composable
+private fun UpdateSetting() {
+    val context = LocalContext.current
+    val latest = Update.latest
+    // A build made by hand has no place among the releases. It can be replaced by the latest one.
+    val offered = Update.newer ?: latest.takeIf { !Update.isRelease }
+    val detail = when (Update.status) {
+        Update.Status.CHECKING -> "Looking for a newer version…"
+        Update.Status.DOWNLOADING -> "Downloading ${(Update.progress * 100).toInt()}%"
+        Update.Status.IDLE -> Update.problem ?: when {
+            offered != null && !Update.isRelease -> "This is a development build. Replace it with the latest release."
+            offered != null -> "Download the new version and install it."
+            latest != null -> "RoundTube ${Update.installed} is the latest version."
+            else -> "Look for a newer version on GitHub."
+        }
+    }
+    Setting(
+        if (offered != null) "Update to RoundTube ${offered.version}" else "Check for updates", detail,
+        onClick = { if (offered != null) Update.install(context) else Update.check() },
+    )
 }
 
 /** A setting that is on or off. */

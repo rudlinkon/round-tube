@@ -12,6 +12,7 @@ class App : Application() {
         Net.init(this)
         Store.init(this)
         Downloads.init(this)
+        Update.init(this)
         // The device's country decides which regional feeds YouTube returns.
         val country = Locale.getDefault().country
             .takeIf { it.length == 2 }?.let(::ContentCountry) ?: ContentCountry.DEFAULT

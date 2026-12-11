@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
     // The activity only holds a remote control for the player in PlaybackService.
     override fun onStart() {
         super.onStart()
+        Update.checkIfDue()
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
         controllerFuture = future
@@ -298,6 +299,8 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
                     style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
                 )
             }
+            // The keyboard leaves no room for it.
+            if (!searching) UpdateBar()
             // The keyboard leaves no room for a floating player.
             val cardWidth = floatingWidth?.takeIf { hasMedia && !searching }
             Box(Modifier.weight(1f)) {
@@ -503,6 +506,32 @@ private fun TopBar(
         if (!searching && !wide) {
             onVoice?.let { VoiceButton(it) }
             IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = "Search") }
+        }
+    }
+}
+
+/** Says that a newer release exists, and offers to install it. */
+@Composable
+private fun UpdateBar() {
+    val release = Update.announced ?: return
+    val context = LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            Update.problem ?: "RoundTube ${release.version} is available", Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        if (Update.status == Update.Status.DOWNLOADING) {
+            Text(
+                "Downloading ${(Update.progress * 100).toInt()}%", Modifier.heightIn(min = 40.dp).padding(top = 10.dp),
+                style = MaterialTheme.typography.labelLarge, color = Muted,
+            )
+        } else {
+            Pill("Update", selected = true) { Update.install(context) }
+            Pill("Later", onClick = Update::postpone)
         }
     }
 }
