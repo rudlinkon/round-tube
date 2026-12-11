@@ -225,6 +225,13 @@ A head unit's screen is wide and short, so height is spent with care:
 - Head units from Chinese platforms may stop background apps to save memory.
   A battery-optimisation exemption may be needed on the real device.
 
+## Licence
+
+RoundTube is free software under the GNU General Public License, version 3 or
+later (`LICENSE`). NewPipeExtractor has the same licence, and the APK contains
+it, so the APK could not be given out under another one. The other libraries
+have licences that go together with it (Apache 2.0, BSD, MIT, MPL 2.0).
+
 ## Release build
 
 - `./gradlew assembleRelease` builds `app/build/outputs/apk/release/app-release.apk`.
