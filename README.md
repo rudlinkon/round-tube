@@ -27,6 +27,8 @@ RoundTube is not affiliated with YouTube or Google.
 - History and saved videos. A video starts where it was left.
 - A layout for the wide, short screen of a head unit. It works on a phone as
   well.
+- Tells when a newer release is out, downloads it and hands it to the
+  system's installer.
 
 ## Limits
 
@@ -50,6 +52,8 @@ RoundTube needs Android 7 or newer.
 3. Open it with the head unit's file manager and allow installing from
    unknown sources.
 
+Later releases need no USB stick: the app offers them itself.
+
 ## Build
 
 The build needs JDK 17 or newer and the Android SDK.
@@ -61,7 +65,8 @@ The build needs JDK 17 or newer and the Android SDK.
 
 Both builds are signed with the debug key of the computer that builds them.
 Android installs an update only over a build signed with the same key, so a
-build of your own does not install over a released APK without an uninstall.
+build of your own does not install over a released APK without an uninstall,
+and cannot be updated to a release from within the app.
 
 The workflow in `.github/workflows/release.yml` builds the releases of this
 repository. In a fork it needs a signing key of the fork in the secret

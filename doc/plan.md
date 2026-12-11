@@ -61,6 +61,7 @@ possible without a Google account.
 | `Takeout.kt` | Import of the subscriptions that Google Takeout exports, and the pictures of the imported channels |
 | `PlaybackService.kt` | The player, the queue, autoplay, retry after errors, waiting for the connection |
 | `Downloads.kt` | Offline downloads: the list, the file transfer, the download service |
+| `Update.kt` | Updates from the releases on GitHub: the check, the download of the APK, the hand-over to the installer |
 | `MainActivity.kt` | Activity, navigation tabs, top bar, search with its history and voice input |
 | `Browse.kt` | Home, subscriptions, downloads, library, result lists, video cards |
 | `Watch.kt` | Watch page (player, details, up next, comments) and the mini player |
@@ -150,6 +151,32 @@ possible without a Google account.
   exact. They do not say how long a video is, so the cards of this feed show
   no duration.
 
+## Updates
+
+- The app asks GitHub for the latest release of its repository
+  (`api.github.com/repos/rudlinkon/round-tube/releases/latest`) when it
+  starts, and again when it comes to the front six hours or more later. The
+  repository is public, so no account and no token are involved.
+- A release with a higher version than the installed build is announced in a
+  bar under the top bar, with "Update" and "Later". "Later" hides the bar
+  until the app is started again. You, Settings has the update as a setting,
+  and a check by hand.
+- "Update" downloads the APK of the release, about 4 MB, and opens the
+  system's installer with it. The installer asks before it installs: Android
+  lets an app that did not come from an app store install nothing without
+  that question. The first time it also asks to allow RoundTube to install
+  apps. On Android 11 that permission stops the app; the installer goes on
+  all the same.
+- The update stops the app and the video that plays. "Open" in the installer
+  starts the new version.
+- A download that failed can be started again. The APK stays on the device
+  until it is installed.
+- Android installs an APK only over a build signed with the same key. A
+  build that is not a release, one called "dev" or named after a commit, is
+  therefore not told about releases. Its settings still offer the latest
+  release, for a build signed with the release key.
+- A fork names its own repository in `LATEST_RELEASE` in `Update.kt`.
+
 ## Screens
 
 - The look follows YouTube's layout without using its name or logo: a dark
@@ -214,6 +241,8 @@ A head unit's screen is wide and short, so height is spent with care:
 - Search by voice needs a speech app on the device, and the import of
   subscriptions needs an app to choose a file with. Android brings both; a
   head unit's firmware may have left them out.
+- An update is not installed without the user: the system's installer asks
+  each time.
 
 ## Risks
 
@@ -250,6 +279,7 @@ have licences that go together with it (Apache 2.0, BSD, MIT, MPL 2.0).
   "Release build", "Run workflow". With the version field empty, the APK is
   an artifact of the run, named after the commit. With a version such as
   0.2, the workflow also publishes the release `v0.2` with the APK attached.
+  The app finds that release by itself; see "Updates".
 - The workflow needs the key as the repository secret
   `SIGNING_KEYSTORE_BASE64`:
   `base64 -i ~/.android/debug.keystore | gh secret set SIGNING_KEYSTORE_BASE64`.

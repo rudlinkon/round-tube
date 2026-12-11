@@ -90,6 +90,14 @@ at 1280x720, 853x480 and 1280x480 dp, the sizes head units commonly have.
       the other way round without losing data
 - [x] Version name at the end of You, Settings
 
+- [x] Update from the releases on GitHub: a bar announces a newer release,
+      "Update" downloads its APK and opens the system's installer. Tried from
+      a build named 0.0.9 to the release 0.1.0, as a debug and as a release
+      build
+- [x] "Later" on that bar; "Check for updates" under You, Settings, also
+      without a connection
+- [x] A download that breaks off says so and can be started again
+
 ## Tried on the head unit
 
 - [x] Installed in the car; the app works as it does on the emulator
@@ -109,6 +117,8 @@ at 1280x720, 853x480 and 1280x480 dp, the sizes head units commonly have.
 - [ ] Check search by voice on the head unit: whether it has a speech app
 - [ ] Check the import of subscriptions on the head unit: whether it has an
       app to choose a file with
+- [ ] Check an update on the head unit: whether its installer opens and asks,
+      and whether "Open" brings the app back
 
 ## Known problems
 
