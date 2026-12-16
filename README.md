@@ -1,13 +1,15 @@
 # RoundTube
 
 A YouTube player for Android car head units. It keeps playing when another
-app takes the screen, such as the reverse camera or the 360-degree camera.
+app takes the screen, such as the 360-degree camera or the map.
 
 The YouTube app pauses as soon as it leaves the screen, unless the account has
-YouTube Premium. In a car that happens with every reverse gear and every
-indicator that opens a camera view. RoundTube plays from a foreground service
-instead, so the sound continues and the picture is back when the app returns
-to the front.
+YouTube Premium. In a car that happens with every indicator that opens the
+360-degree camera and every switch to another app. RoundTube plays from a
+foreground service instead, so the sound continues and the picture is back
+when the app returns to the front.
+
+In reverse gear playback pauses, and plays on by itself when the gear is left.
 
 RoundTube is not affiliated with YouTube or Google.
 

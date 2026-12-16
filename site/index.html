@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RoundTube: YouTube for the car that keeps playing</title>
-<meta name="description" content="A free YouTube player for Android car head units. It keeps playing when the reverse camera or another app takes the screen.">
+<meta name="description" content="A free YouTube player for Android car head units. It keeps playing when the 360 camera or another app takes the screen.">
 <meta property="og:title" content="RoundTube">
-<meta property="og:description" content="A YouTube player for Android car head units that keeps playing when the camera takes the screen.">
+<meta property="og:description" content="A YouTube player for Android car head units that keeps playing when the 360 camera or another app takes the screen.">
 <meta name="theme-color" content="#0d1b24">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -65,8 +65,8 @@
   /* The head unit */
   .unit { background: linear-gradient(#22363f, #16272f); border-radius: 1.1rem; padding: 0.8rem 0.8rem 0; box-shadow: 0 2.5rem 4rem -2rem #000, 0 0 0 1px #32505c inset; }
   .glass { position: relative; aspect-ratio: 16 / 9; background: var(--screen); border-radius: 0.45rem; overflow: hidden; font-family: var(--body); }
-  .view { position: absolute; inset: 0; transition: opacity 0.35s; }
-  .unit[data-gear="r"] .app, .unit[data-gear="d"] .cam { opacity: 0; pointer-events: none; }
+  .view { position: absolute; inset: 0; opacity: 0; transition: opacity 0.35s; }
+  .unit[data-view="app"] .app, .unit[data-view="360"] .around, .unit[data-view="map"] .map, .unit[data-view="rev"] .cam { opacity: 1; }
 
   .app { display: grid; grid-template-columns: 9% 1fr; color: #f1f1f1; }
   .rail { display: flex; flex-direction: column; gap: 9%; padding: 16% 0 0; align-items: center; }
@@ -92,20 +92,24 @@
   .mini p::after { content: ""; display: block; height: 100%; width: var(--played, 30%); background: #ff0033; }
 
   .cam { background: linear-gradient(#5d6a6c 0 34%, #3c4446 34% 36%, #2b3133 36%); }
-  .cam svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .cam em { position: absolute; left: 3%; top: 5%; font: 500 clamp(0.65rem, 1.4vw, 1rem)/1 var(--body); font-style: normal; color: #fff; background: #0008; padding: 0.4em 0.7em; border-radius: 0.3em; }
+  .around { background: #1c2224; }
+  .map { background: #1b2a31; }
+  .view svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .around em { left: 42%; }
+  .view em { position: absolute; left: 3%; top: 5%; font: 500 clamp(0.65rem, 1.4vw, 1rem)/1 var(--body); font-style: normal; color: #fff; background: #0008; padding: 0.4em 0.7em; border-radius: 0.3em; }
 
   .console { display: flex; align-items: center; gap: 1.25rem; padding: 0.9rem 0.4rem 1rem; flex-wrap: wrap; }
-  .gears { display: flex; gap: 0.4rem; }
+  .gears { display: flex; gap: 0.4rem; flex-wrap: wrap; }
   .gears button {
     font: 600 1.125rem/1 var(--display); color: var(--dim); background: #0e1c23; border: 1px solid var(--line);
-    padding: 0.65rem 0.95rem; border-radius: 0.4rem; cursor: pointer; min-width: 6.5rem;
+    padding: 0.65rem 0.95rem; border-radius: 0.4rem; cursor: pointer; min-width: 5.5rem;
   }
   .gears button[aria-pressed="true"] { color: #1b1300; background: var(--amber); border-color: var(--amber); }
   .sound { display: flex; align-items: center; gap: 0.7rem; margin-left: auto; font-size: 1rem; color: var(--paper); font-variant-numeric: tabular-nums; }
   .eq { display: flex; align-items: flex-end; gap: 3px; height: 1.25rem; }
   .eq i { width: 4px; background: var(--amber); border-radius: 2px; height: 100%; transform-origin: bottom; animation: eq 0.9s ease-in-out infinite alternate; }
   .eq i:nth-child(2) { animation-duration: 0.6s; } .eq i:nth-child(3) { animation-duration: 1.1s; } .eq i:nth-child(4) { animation-duration: 0.75s; }
+  .unit[data-view="rev"] .eq i { animation-play-state: paused; background: var(--dim); }
   @keyframes eq { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
   .caption { color: var(--dim); font-size: 1rem; margin: 1rem 0.25rem 0; min-height: 3.2em; }
   .caption strong { color: var(--paper); font-weight: 500; }
@@ -170,8 +174,8 @@
   <main>
     <div class="hero">
       <div>
-        <h1>YouTube that keeps playing when you shift into reverse</h1>
-        <p class="lede">RoundTube is a free YouTube player for Android car head units. When the reverse camera, the 360 view or the map takes the screen, the sound goes on, and the picture is back when you return.</p>
+        <h1>YouTube that keeps playing behind the 360 camera</h1>
+        <p class="lede">RoundTube is a free YouTube player for Android car head units. When the 360 camera, the map or any other app takes the screen, the sound goes on, and the picture is back when you return.</p>
         <a class="download" href="https://github.com/rudlinkon/round-tube/releases/latest/download/RoundTube.apk">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>
           Download the APK
@@ -180,7 +184,7 @@
       </div>
 
       <div>
-        <div class="unit" data-gear="d" id="unit">
+        <div class="unit" data-view="app" id="unit">
           <div class="glass" aria-hidden="true">
             <div class="view app">
               <div class="rail"><i></i><i></i><i></i><i></i></div>
@@ -198,6 +202,31 @@
               </div>
               <div class="mini"><u></u><p id="played"></p></div>
             </div>
+            <div class="view around">
+              <svg viewBox="0 0 160 90" preserveAspectRatio="none" fill="none" stroke-width="1.4" stroke-linecap="round">
+                <defs><linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0.34" stop-color="#5d6a6c"/><stop offset="0.34" stop-color="#3c4446"/><stop offset="0.36" stop-color="#3c4446"/><stop offset="0.36" stop-color="#2b3133"/></linearGradient></defs>
+                <rect x="6" y="6" width="50" height="78" rx="3" fill="#2f383a"/>
+                <path d="M14 6 V84 M48 6 V84" stroke="#cfd6d6" stroke-width="1"/>
+                <rect x="22" y="25" width="18" height="40" rx="5.5" fill="#e9eef0"/>
+                <rect x="24.5" y="34" width="13" height="7" rx="2" fill="#27343a"/>
+                <rect x="24.5" y="53" width="13" height="5" rx="2" fill="#27343a"/>
+                <rect x="62" width="98" height="90" fill="url(#road)"/>
+                <path d="M96 34 L88 56 M126 34 L134 56" stroke="#6fdc6f"/><path d="M91 48 H100 M131 48 H122" stroke="#6fdc6f"/>
+                <path d="M88 56 L77 86 M134 56 L145 86" stroke="#ffd23a"/><path d="M82 72 H94 M140 72 H128" stroke="#ffd23a"/>
+              </svg>
+              <em>360 camera</em>
+            </div>
+            <div class="view map">
+              <svg viewBox="0 0 160 90" preserveAspectRatio="none" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M0 22 H160 M0 62 H160 M34 0 V90 M82 0 V90 M128 0 V90" stroke="#2c434d" stroke-width="5"/>
+                <path d="M0 80 L60 40 L160 8" stroke="#2c434d" stroke-width="3"/>
+                <rect x="92" y="30" width="28" height="24" rx="2" fill="#22403a"/>
+                <path d="M34 90 V62 H82 V22 H140" stroke="#4aa3ff" stroke-width="2.6"/>
+                <circle cx="140" cy="22" r="3.4" fill="#ff4b3e"/>
+                <path d="M34 80 l-3.4 6 h6.8 z" fill="#fff"/>
+              </svg>
+              <em>Maps</em>
+            </div>
             <div class="view cam">
               <svg viewBox="0 0 160 90" preserveAspectRatio="none" fill="none" stroke-width="1.4" stroke-linecap="round">
                 <path d="M58 34 L52 50 M102 34 L108 50" stroke="#6fdc6f"/><path d="M54 44 H62 M106 44 H98" stroke="#6fdc6f"/>
@@ -208,21 +237,23 @@
             </div>
           </div>
           <div class="console">
-            <div class="gears" role="group" aria-label="Gear">
-              <button type="button" data-gear="d" aria-pressed="true">Drive</button>
-              <button type="button" data-gear="r" aria-pressed="false">Reverse</button>
+            <div class="gears" role="group" aria-label="On the screen">
+              <button type="button" data-view="app" aria-pressed="true">RoundTube</button>
+              <button type="button" data-view="360" aria-pressed="false">360 camera</button>
+              <button type="button" data-view="map" aria-pressed="false">Maps</button>
+              <button type="button" data-view="rev" aria-pressed="false">Reverse</button>
             </div>
-            <div class="sound"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Playing <span id="clock">1:24</span></span></div>
+            <div class="sound"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span><span id="state">Playing</span> <span id="clock">1:24</span></span></div>
           </div>
         </div>
-        <p class="caption" id="caption" aria-live="polite">Shift into reverse and watch the sound.</p>
+        <p class="caption" id="caption" aria-live="polite">Open the 360 camera and watch the sound.</p>
       </div>
     </div>
 
     <section id="features">
       <h2>What it does</h2>
       <ul class="cols">
-        <li><h3>Plays on behind any app</h3><p>The reverse camera, the 360 view, maps, the phone screen: the sound continues behind all of them.</p></li>
+        <li><h3>Plays on behind any app</h3><p>The 360 camera, maps, the phone screen: the sound continues behind all of them.</p></li>
         <li><h3>No account</h3><p>Videos, live streams and playlists play without a Google login. Nothing about you leaves the car.</p></li>
         <li><h3>Made for the wide screen</h3><p>A layout for the short, wide screen of a head unit, with buttons large enough for a moving car. It works on a phone too.</p></li>
         <li><h3>Downloads and offline mode</h3><p>Save videos at home and play them on the road. Offline mode uses no internet at all, so a phone hotspot's data lasts.</p></li>
@@ -258,6 +289,7 @@
           <ul>
             <li>There is no login, so no personal home feed, no likes, no writing comments and no sync with a YouTube account.</li>
             <li>While another app has the screen, only the sound plays.</li>
+            <li>In reverse gear it pauses, and plays on by itself when you leave reverse.</li>
             <li>It does not stop for other music apps; pause it by hand. It pauses for phone calls.</li>
           </ul>
         </div>
@@ -277,25 +309,30 @@
 </div>
 
 <script>
-  // The gear selector: in reverse the camera takes the screen, and the sound keeps playing.
+  // What has the screen: the sound plays behind the 360 camera and other apps, and pauses in reverse gear.
   const unit = document.getElementById('unit');
   const caption = document.getElementById('caption');
+  const state = document.getElementById('state');
   const captions = {
-    d: 'Back in drive: the picture returns where the sound is, not where it was left.',
-    r: '<strong>The camera has the screen, and the sound is still playing.</strong> The YouTube app would have paused here.',
+    app: 'Back in RoundTube: the picture returns where the sound is, not where it was left.',
+    360: '<strong>The 360 camera has the screen, and the sound is still playing.</strong> The YouTube app would have paused here.',
+    map: '<strong>The map has the screen, and the sound is still playing.</strong> The YouTube app would have paused here.',
+    rev: '<strong>In reverse gear the playback pauses.</strong> It plays on by itself when you leave reverse.',
   };
   unit.querySelectorAll('.gears button').forEach(button => button.addEventListener('click', () => {
-    unit.dataset.gear = button.dataset.gear;
+    unit.dataset.view = button.dataset.view;
     unit.querySelectorAll('.gears button').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
-    caption.innerHTML = captions[button.dataset.gear];
+    caption.innerHTML = captions[button.dataset.view];
+    state.textContent = button.dataset.view === 'rev' ? 'Paused' : 'Playing';
   }));
 
-  // The playing time never stops, whatever is on the screen.
+  // The playing time stops only in reverse gear.
   const clock = document.getElementById('clock');
   const played = document.getElementById('played');
   const length = 272;
   let seconds = 84;
   setInterval(() => {
+    if (unit.dataset.view === 'rev') return;
     seconds = (seconds + 1) % length;
     clock.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     played.style.setProperty('--played', (seconds / length * 100) + '%');
