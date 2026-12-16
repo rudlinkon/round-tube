@@ -98,6 +98,14 @@ private fun <T> PagedFooter(state: PagedState<T>, onDownloads: (() -> Unit)?) {
 
 @Composable
 fun OfflineMessage(onDownloads: (() -> Unit)?, onRetry: () -> Unit) {
+    if (Store.offlineMode) {
+        return Message(
+            "Offline mode is on",
+            if (onDownloads != null) "Switch it off to see this, or watch your downloads." else "Switch it off to see this.",
+            "Switch off", { Store.changeOfflineMode(false) },
+            if (onDownloads != null) "Go to downloads" else null, onDownloads,
+        )
+    }
     Message(
         "You're offline",
         if (onDownloads != null) "Connect to the internet, or watch your downloads." else "Connect to the internet to see this.",

@@ -78,6 +78,8 @@ at 1280x720, 853x480 and 1280x480 dp, the sizes head units commonly have.
 
 - [x] Search history: the last searches under the search field, to pick,
       remove or clear
+- [x] Offline mode: a setting that keeps the app from using any internet, so
+      that only downloads play
 - [x] Search by voice. Tried with a stand-in speech app, since the emulator
       hears nothing; Google's speech app opens and listens, and a playing
       video pauses meanwhile

@@ -371,6 +371,7 @@ private fun SidePanel(modifier: Modifier, header: (@Composable () -> Unit)?, act
             if (index >= queue.lastIndex && related.isEmpty() && !Playback.loading) {
                 item {
                     if (Net.online && !Playback.waiting) Message("Nothing up next", null)
+                    else if (Store.offlineMode) Message("Offline mode is on", "Related videos show up when it is off.")
                     else Message("You're offline", "Related videos show up when you're connected.")
                 }
             }

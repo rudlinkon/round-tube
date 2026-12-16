@@ -41,6 +41,10 @@ object Store {
     var pauseForCalls by mutableStateOf(true)
         private set
 
+    /** Use no internet at all: only downloads play, and nothing is loaded. */
+    var offlineMode by mutableStateOf(false)
+        private set
+
     /** Where each unfinished video stopped, in milliseconds, by video URL; the latest last. */
     private var positions by mutableStateOf<Map<String, Long>>(emptyMap())
 
@@ -56,6 +60,7 @@ object Store {
         maxHeight = prefs.getInt("maxHeight", 720)
         autoplay = prefs.getBoolean("autoplay", true)
         pauseForCalls = prefs.getBoolean("pauseForCalls", true)
+        offlineMode = prefs.getBoolean("offlineMode", false)
         positions = runCatching {
             val saved = JSONObject(prefs.getString("positions", null) ?: "{}")
             LinkedHashMap<String, Long>().apply { saved.keys().forEach { put(it, saved.getLong(it)) } }
@@ -75,6 +80,12 @@ object Store {
     fun changePauseForCalls(on: Boolean) {
         pauseForCalls = on
         prefs.edit().putBoolean("pauseForCalls", on).apply()
+    }
+
+    fun changeOfflineMode(on: Boolean) {
+        offlineMode = on
+        prefs.edit().putBoolean("offlineMode", on).apply()
+        if (!on) Net.offlineModeEnded()
     }
 
     /** Where to start [url]: the point it was last left at, or 0. */

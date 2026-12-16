@@ -1,6 +1,5 @@
 package com.roundtube
 
-import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
@@ -10,7 +9,7 @@ import java.util.concurrent.TimeUnit
 
 /** HTTP transport that NewPipeExtractor uses for every request to YouTube. */
 class OkHttpDownloader : Downloader() {
-    private val client = OkHttpClient.Builder()
+    private val client = Net.client.newBuilder()
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 

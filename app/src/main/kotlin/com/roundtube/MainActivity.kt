@@ -293,7 +293,9 @@ private fun Screen(controller: MediaController?, incomingLink: String?, onLinkHa
                 onSubmit = ::submit,
                 onVoice = listen,
             )
-            if (!Net.online) {
+            if (Store.offlineMode) {
+                OfflineModeBar()
+            } else if (!Net.online) {
                 Text(
                     "No connection", Modifier.fillMaxWidth().background(Raised).padding(4.dp),
                     style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
@@ -507,6 +509,22 @@ private fun TopBar(
             onVoice?.let { VoiceButton(it) }
             IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = "Search") }
         }
+    }
+}
+
+/** Says that offline mode is on, which explains the empty pages, and offers the way out. */
+@Composable
+private fun OfflineModeBar() {
+    Row(
+        Modifier.fillMaxWidth().background(Raised).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Offline mode: only downloads play", Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        Pill("Switch off") { Store.changeOfflineMode(false) }
     }
 }
 

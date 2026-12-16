@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -38,7 +37,7 @@ object Update {
     private const val CHECK_EVERY_MS = 6 * HOUR_MS
     private const val CHECK_AGAIN_MS = HOUR_MS / 4
 
-    private val client = OkHttpClient()
+    private val client = Net.client
     private val scope = MainScope()
     private lateinit var folder: File
 
@@ -139,7 +138,11 @@ object Update {
     }
 
     /** What to tell the user after a failed request: that there is no connection, or else [otherwise]. */
-    private fun failure(otherwise: String) = if (Net.online) otherwise else "No connection. Try again later."
+    private fun failure(otherwise: String) = when {
+        Store.offlineMode -> "Offline mode is on. Switch it off first."
+        Net.online -> otherwise
+        else -> "No connection. Try again later."
+    }
 
     /** The latest release of the repository, or null when it has none with an APK. Blocking. */
     private fun latestRelease(): Release? {

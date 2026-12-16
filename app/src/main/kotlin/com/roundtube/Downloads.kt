@@ -33,7 +33,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -86,7 +85,7 @@ object Downloads {
 
     private lateinit var prefs: SharedPreferences
     private lateinit var storage: File
-    private val client = OkHttpClient()
+    private val client = Net.client
 
     val items = mutableStateListOf<Download>()
 
@@ -356,7 +355,13 @@ class DownloadService : Service() {
     private fun notification(shown: Shown?): Notification = NotificationCompat.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_launcher)
         .setContentTitle(shown?.title ?: "Downloading")
-        .setContentText(if (shown?.waiting == true) "Waiting for a connection" else null)
+        .setContentText(
+            when {
+                Store.offlineMode -> "Paused in offline mode"
+                shown?.waiting == true -> "Waiting for a connection"
+                else -> null
+            },
+        )
         .setProgress(100, shown?.percent ?: 0, shown == null)
         .setOngoing(true)
         .setOnlyAlertOnce(true)

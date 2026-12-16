@@ -254,6 +254,11 @@ private fun Settings() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalBottomSpace.current)) {
         Setting("Autoplay", "When a video ends, play the next one.", Store.autoplay, Store::changeAutoplay)
         Setting(
+            "Offline mode",
+            "Use no internet at all, even with a connection. Only downloads play, and nothing else is loaded.",
+            Store.offlineMode, Store::changeOfflineMode,
+        )
+        Setting(
             "Pause for phone calls",
             "Pause while a call or the voice assistant has the sound, and play on afterwards. " +
                 "Switch this off if videos pause when they should not.",
@@ -393,7 +398,8 @@ fun DownloadsPage(actions: Actions) {
                             when (download.status) {
                                 DownloadStatus.QUEUED -> "Waiting"
                                 DownloadStatus.RUNNING ->
-                                    if (download.waiting) "Waiting for a connection" else "Downloading ${(download.progress * 100).toInt()}%"
+                                    if (Store.offlineMode) "Paused in offline mode"
+                                    else if (download.waiting) "Waiting for a connection" else "Downloading ${(download.progress * 100).toInt()}%"
                                 DownloadStatus.DONE -> "Downloaded"
                                 DownloadStatus.FAILED -> "Download failed"
                             },

@@ -54,7 +54,7 @@ possible without a Google account.
 
 | File | Role |
 | --- | --- |
-| `App.kt` | Starts the extractor and the local store |
+| `App.kt` | Starts the extractor and the local store, and sets up the loading of pictures |
 | `OkHttpDownloader.kt` | HTTP transport for the extractor |
 | `YouTube.kt` | All calls to YouTube: feeds, search, channel, playlist, comments, stream lookup, subscription feed |
 | `Store.kt` | History, saved videos, subscriptions, earlier searches, settings and how far each video was watched, on the device |
@@ -66,7 +66,7 @@ possible without a Google account.
 | `Browse.kt` | Home, subscriptions, downloads, library, result lists, video cards |
 | `Watch.kt` | Watch page (player, details, up next, comments) and the mini player |
 | `Paging.kt` | Page-by-page loading and the offline and error messages |
-| `Net.kt` | Whether the device is connected, and a signal when the connection returns |
+| `Net.kt` | Whether the app may use the internet, a signal when the connection returns, and the HTTP client that every request goes through |
 | `Theme.kt` | Colours, pill buttons and extra icons |
 | `Format.kt` | Number, duration and text formatting |
 
@@ -208,6 +208,29 @@ A head unit's screen is wide and short, so height is spent with care:
   short for the card, such as a phone on its side, it stays a bar.
 - The picture is one view that is only resized between these arrangements, so
   turning the screen or going fullscreen does not interrupt the video.
+
+## Offline mode
+
+- A setting under You. With it on the app uses no internet at all, even with a
+  connection: for a phone hotspot whose data must last.
+- Every request of the app goes through one HTTP client (`Net.client`): the
+  extractor, the downloads, the update and the pictures. In offline mode that
+  client fails each request, and breaks off the ones under way. The player
+  reads streams through a guard of its own that does the same.
+- The rest of the app treats offline mode as a missing connection, so pages
+  and messages behave as described under "Without a connection". The messages
+  name the mode, and a bar under the top bar has a "Switch off" button.
+- Only downloads play. A video that was streaming when the mode came on goes
+  on from its download, or stops with a notice if it has none. The next button
+  and the end of a video pass over the queue's videos that are not downloaded,
+  and autoplay does not go on to a related video.
+- Downloads that are running pause, and go on when the mode is off again.
+- Pictures loaded once are kept on the device and shown from there however old
+  they are; that holds with offline mode off as well.
+- The media session gets no picture for a video started in offline mode: it
+  would load that picture itself, past the app's client.
+- Switching the mode off acts as a connection that returned: pages reload and
+  the waiting video starts.
 
 ## Without a connection
 

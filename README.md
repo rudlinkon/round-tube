@@ -23,7 +23,8 @@ RoundTube is not affiliated with YouTube or Google.
   while browsing, and fullscreen.
 - Queue and autoplay. Next and previous from the screen, the notification and
   media keys.
-- Offline downloads.
+- Offline downloads, and an offline mode that uses no internet at all, for a
+  hotspot whose data must last.
 - History and saved videos. A video starts where it was left.
 - A layout for the wide, short screen of a head unit. It works on a phone as
   well.

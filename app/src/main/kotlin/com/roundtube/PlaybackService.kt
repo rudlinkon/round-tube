@@ -23,6 +23,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioFocusRequestCompat
 import androidx.media3.common.audio.AudioManagerCompat
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
@@ -187,7 +191,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         audioManager = getSystemService(AudioManager::class.java)
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(SeparateAudioFactory(DefaultMediaSourceFactory(this)))
+            .setMediaSourceFactory(SeparateAudioFactory(DefaultMediaSourceFactory(dataSources())))
             // handleAudioFocus = false: see focusListener.
             .setAudioAttributes(audioAttributes, false)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -239,6 +243,7 @@ class PlaybackService : MediaSessionService() {
         setForegroundServiceTimeoutMs(IDLE_FOREGROUND_MS)
         scope.launch { Net.connected.collect { if (Playback.waiting) attempt?.invoke() } }
         scope.launch { snapshotFlow { Store.pauseForCalls }.collect { updateFocus() } }
+        scope.launch { snapshotFlow { Store.offlineMode }.collect { if (it) stopStreaming() } }
         scope.launch {
             while (true) {
                 delay(POSITION_SAVE_MS)
@@ -402,14 +407,34 @@ class PlaybackService : MediaSessionService() {
         val index = Playback.index
         Playback.loading = false
         Playback.waiting = true
-        Playback.error = "No connection. Playback continues when it is back."
+        Playback.error =
+            if (Store.offlineMode) "Offline mode is on, and this video is not downloaded."
+            else "No connection. Playback continues when it is back."
         val next = { playAt(index, startMs, isRetry = true, play = play) }
         attempt = next
         waitJob?.cancel()
-        waitJob = scope.launch {
+        // In offline mode there is nothing to try for: the attempt is made when the mode goes off.
+        waitJob = if (Store.offlineMode) null else scope.launch {
             delay(waitMs)
             waitMs = (waitMs * 2).coerceAtMost(MAX_WAIT_MS)
             next()
+        }
+    }
+
+    /**
+     * Offline mode came on. A video that plays from the internet stops. It goes
+     * on from its download if it has one, and else waits as it does without a
+     * connection. One that plays from its files already is left alone.
+     */
+    private fun stopStreaming() {
+        val scheme = player.currentMediaItem?.localConfiguration?.uri?.scheme ?: return
+        if (scheme == "file") return
+        val position = player.currentPosition
+        val play = player.playWhenReady
+        player.stop()
+        // A video on its way in, or one that is waiting already, gets there by itself.
+        if (Playback.index >= 0 && !Playback.loading && !Playback.waiting && Playback.error == null) {
+            playAt(Playback.index, position, isRetry = true, play = play)
         }
     }
 
@@ -472,6 +497,12 @@ class PlaybackService : MediaSessionService() {
 
     /** Next in the queue, or, with autoplay on, the first related video not played yet. */
     private fun next() {
+        if (Store.offlineMode) {
+            // Only downloads can play: the rest of the queue is passed over.
+            val at = (Playback.index + 1..Playback.queue.lastIndex)
+                .firstOrNull { Downloads.ready(Playback.queue[it].url) != null } ?: return
+            return playAt(at, advancing = true)
+        }
         if (Playback.index < Playback.queue.lastIndex) return playAt(Playback.index + 1, advancing = true)
         if (!Store.autoplay) return
         val seen = Playback.queue.mapTo(HashSet()) { it.url }
@@ -528,6 +559,25 @@ class PlaybackService : MediaSessionService() {
         override fun seekToNextMediaItem() = next()
         override fun seekToPrevious() = previous()
         override fun seekToPreviousMediaItem() = previous()
+    }
+
+    /** Where the player reads from: files as they are, the internet only with offline mode off. */
+    private fun dataSources(): DataSource.Factory {
+        val http = DefaultHttpDataSource.Factory()
+        return DefaultDataSource.Factory(this, DataSource.Factory { OnlineOnly(http.createDataSource()) })
+    }
+
+    /** [source], failing in offline mode: on opening, and in the middle of a stream as well. */
+    private class OnlineOnly(private val source: DataSource) : DataSource by source {
+        override fun open(dataSpec: DataSpec): Long {
+            Net.refuseInOfflineMode()
+            return source.open(dataSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            Net.refuseInOfflineMode()
+            return source.read(buffer, offset, length)
+        }
     }
 
     /** Plays the item's tag, when it holds an audio URL, in sync with the item's video. */
@@ -613,7 +663,8 @@ class PlaybackService : MediaSessionService() {
                 MediaMetadata.Builder()
                     .setTitle(video.title)
                     .setArtist(video.uploader)
-                    .setArtworkUri(video.thumbnail?.let(Uri::parse))
+                    // The media session loads this picture by itself, past the app's own client.
+                    .setArtworkUri(video.thumbnail?.takeIf { !Store.offlineMode }?.let(Uri::parse))
                     .build(),
             )
             .build()
