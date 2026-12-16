@@ -13,7 +13,6 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
-import org.json.JSONObject
 import java.io.File
 
 /**
@@ -21,12 +20,12 @@ import java.io.File
  * downloads its APK and hands it to the system's installer, which asks the user before it installs.
  */
 object Update {
-    /** A release on GitHub with an APK. [version] is its tag without the "v". */
-    class Release(val version: String, val url: String, val size: Long)
+    /** A release on GitHub. [version] is its tag without the "v", and [url] where its APK is. */
+    class Release(val version: String, val url: String)
 
     enum class Status { IDLE, CHECKING, DOWNLOADING }
 
-    private const val LATEST_RELEASE = "https://api.github.com/repos/rudlinkon/round-tube/releases/latest"
+    private const val RELEASES = "https://github.com/rudlinkon/round-tube/releases"
 
     /** GitHub answers no request that does not say who asks. */
     private const val AGENT = "RoundTube"
@@ -38,6 +37,9 @@ object Update {
     private const val CHECK_AGAIN_MS = HOUR_MS / 4
 
     private val client = Net.client
+
+    /** For the question which release is the latest: the answer is where GitHub sends the request on to. */
+    private val unfollowing = client.newBuilder().followRedirects(false).build()
     private val scope = MainScope()
     private lateinit var folder: File
 
@@ -121,7 +123,8 @@ object Update {
         problem = null
         scope.launch {
             val file = File(folder, "RoundTube-${release.version}.apk")
-            val downloaded = withContext(Dispatchers.IO) { runCatching { if (file.length() != release.size) download(release, file) } }
+            // The file has its name only once it is complete.
+            val downloaded = withContext(Dispatchers.IO) { runCatching { if (!file.exists()) download(release, file) } }
             status = Status.IDLE
             if (downloaded.isFailure) {
                 problem = failure("The download failed. Try again.")
@@ -144,19 +147,23 @@ object Update {
         else -> "No connection. Try again later."
     }
 
-    /** The latest release of the repository, or null when it has none with an APK. Blocking. */
+    /**
+     * The latest release of the repository, or null when it has none. Blocking.
+     *
+     * GitHub's page ".../releases/latest" sends on to ".../releases/tag/v0.3", and that address
+     * is all that is read. GitHub's API would say more, but it answers one address on the
+     * internet only 60 times an hour, and a phone hotspot shares its address with many others.
+     */
     private fun latestRelease(): Release? {
-        val request = Request.Builder().url(LATEST_RELEASE)
-            .header("Accept", "application/vnd.github+json").header("User-Agent", AGENT).build()
-        client.newCall(request).execute().use { response ->
-            if (response.code == 404) return null // no release yet
-            if (!response.isSuccessful) error("GitHub answered ${response.code} for the latest release")
-            val release = JSONObject(response.body.string())
-            val version = release.getString("tag_name").removePrefix("v").takeIf(RELEASE_VERSION::matches) ?: return null
-            val assets = release.getJSONArray("assets")
-            val apk = (0 until assets.length()).map(assets::getJSONObject)
-                .firstOrNull { it.getString("name").endsWith(".apk") } ?: return null
-            return Release(version, apk.getString("browser_download_url"), apk.getLong("size"))
+        val request = Request.Builder().url("$RELEASES/latest").head().header("User-Agent", AGENT).build()
+        unfollowing.newCall(request).execute().use { response ->
+            if (response.code == 404) return null
+            if (!response.isRedirect) error("GitHub answered ${response.code} for the latest release")
+            // Without a release GitHub sends on to the list of releases, which has no tag in its address.
+            val tag = response.header("Location").orEmpty().substringAfter("/releases/tag/", "")
+            val version = tag.removePrefix("v").takeIf(RELEASE_VERSION::matches) ?: return null
+            // The release workflow gives the APK this name.
+            return Release(version, "$RELEASES/download/$tag/RoundTube-$version.apk")
         }
     }
 
@@ -167,6 +174,8 @@ object Update {
         val part = File(folder, "${file.name}.part")
         client.newCall(Request.Builder().url(release.url).header("User-Agent", AGENT).build()).execute().use { response ->
             if (!response.isSuccessful) error("GitHub answered ${response.code} for the APK")
+            val size = response.body.contentLength()
+            if (size <= 0) error("GitHub did not say how large the APK is")
             response.body.byteStream().use { input ->
                 part.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -176,12 +185,12 @@ object Update {
                         if (count < 0) break
                         output.write(buffer, 0, count)
                         done += count
-                        progress = done.toFloat() / release.size
+                        progress = done.toFloat() / size
                     }
                 }
             }
+            if (part.length() != size) error("The APK has ${part.length()} bytes instead of $size")
         }
-        if (part.length() != release.size) error("The APK has ${part.length()} bytes instead of ${release.size}")
         if (!part.renameTo(file)) error("Could not keep the APK")
     }
 

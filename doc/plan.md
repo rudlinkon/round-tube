@@ -153,10 +153,16 @@ possible without a Google account.
 
 ## Updates
 
-- The app asks GitHub for the latest release of its repository
-  (`api.github.com/repos/rudlinkon/round-tube/releases/latest`) when it
+- The app asks GitHub for the latest release of its repository when it
   starts, and again when it comes to the front six hours or more later. The
   repository is public, so no account and no token are involved.
+- It asks the page `github.com/rudlinkon/round-tube/releases/latest`, which
+  sends on to the page of the latest release; the tag in that address is the
+  version. GitHub's API is not used: it answers one internet address only 60
+  times an hour, and behind a shared address, such as a phone hotspot's or an
+  office's, that limit was found used up by others. The APK is fetched as
+  `releases/download/v<version>/RoundTube-<version>.apk`, the name the
+  release workflow gives it.
 - A release with a higher version than the installed build is announced in a
   bar under the top bar, with "Update" and "Later". "Later" hides the bar
   until the app is started again. You, Settings has the update as a setting,
