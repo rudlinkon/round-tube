@@ -84,5 +84,8 @@ jobs:
       - name: Publish the release
         if: inputs.version != ''
         run: |
-          gh release create "v$VERSION" "RoundTube-$VERSION.apk" --repo "$GITHUB_REPOSITORY" \
+          # The same file under a name without the version: the website's download link, which
+          # is releases/latest/download/RoundTube.apk, then needs no change with a release.
+          cp "RoundTube-$VERSION.apk" RoundTube.apk
+          gh release create "v$VERSION" "RoundTube-$VERSION.apk" RoundTube.apk --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "RoundTube $VERSION" --generate-notes

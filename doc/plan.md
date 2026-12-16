@@ -302,11 +302,24 @@ have licences that go together with it (Apache 2.0, BSD, MIT, MPL 2.0).
   "Release build", "Run workflow". With the version field empty, the APK is
   an artifact of the run, named after the commit. With a version such as
   0.2, the workflow also publishes the release `v0.2` with the APK attached.
-  The app finds that release by itself; see "Updates".
+  The app finds that release by itself; see "Updates". The APK is attached
+  a second time as `RoundTube.apk`, the name the website's download link uses.
 - The workflow needs the key as the repository secret
   `SIGNING_KEYSTORE_BASE64`:
   `base64 -i ~/.android/debug.keystore | gh secret set SIGNING_KEYSTORE_BASE64`.
   It stops if the APK is signed with another key.
+
+## Website
+
+- `site` is the app's web page: one static HTML file, an icon and a
+  `_headers` file. It needs no build step, so it can be hosted free on
+  Cloudflare Pages with `site` as the output folder.
+- Its download button points at
+  `github.com/rudlinkon/round-tube/releases/latest/download/RoundTube.apk`.
+  GitHub sends that to the newest release, so the page is not changed for a
+  release and the APK is not copied to the host.
+- The picture of the head unit is drawn with CSS, not a screenshot: a
+  screenshot would show other people's thumbnails.
 
 ## Install
 

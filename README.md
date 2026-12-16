@@ -11,6 +11,9 @@ to the front.
 
 RoundTube is not affiliated with YouTube or Google.
 
+The folder `site` holds the app's web page, a static page with a download
+button.
+
 ## What it does
 
 - Plays YouTube videos, live streams and playlists without a Google account.
