@@ -320,6 +320,9 @@ have licences that go together with it (Apache 2.0, BSD, MIT, MPL 2.0).
 - `site` is the app's web page: one static HTML file, an icon and a
   `_headers` file. It needs no build step, so it can be hosted free on
   Cloudflare Pages with `site` as the output folder.
+- A push to master that changes `site` or `wrangler.jsonc` deploys the page:
+  the workflow `.github/workflows/site.yml` runs `wrangler deploy` with the
+  repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 - Its download button points at
   `github.com/rudlinkon/round-tube/releases/latest/download/RoundTube.apk`.
   GitHub sends that to the newest release, so the page is not changed for a
