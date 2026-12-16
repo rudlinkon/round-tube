@@ -11,8 +11,8 @@ to the front.
 
 RoundTube is not affiliated with YouTube or Google.
 
-The folder `site` holds the app's web page, a static page with a download
-button.
+Website: [rt.rex.bd](https://rt.rex.bd/), with a download button for the
+latest APK. The page is the folder `site` of this repository.
 
 ## What it does
 
@@ -50,7 +50,7 @@ each feature, and what was tried on a real head unit, is in
 
 RoundTube needs Android 7 or newer.
 
-1. Download the APK from the
+1. Download the APK from [rt.rex.bd](https://rt.rex.bd/) or from the
    [latest release](https://github.com/rudlinkon/round-tube/releases/latest).
 2. Copy it to a USB stick.
 3. Open it with the head unit's file manager and allow installing from
